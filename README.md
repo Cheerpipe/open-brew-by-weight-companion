@@ -181,13 +181,15 @@ controller's history fills up:
   clearing a whole history in Admin) needs Admin unlocked in the Web UI, and
   removes it from the companion too; a shot only the companion still keeps is
   deleted with the same **Delete**.
-- With the controller off, the app opened through the companion still shows
-  your shots and activations: the screen that says the controller is out of
-  reach offers **Browse shots and activations**, which opens Shots and
-  History read-only from the archive. **Shot archive in the companion**
-  controls it: with the switch off, nothing is offered. It works on a phone
-  or computer that signed in through the companion while the controller was
-  on (any device, with the Web UI password off).
+- The app opened through the companion keeps a copy of the archive on your
+  phone or computer and updates it after each shot, asking the companion only
+  for what changed and never the controller. With nothing in reach, even away
+  from home, the screen that says the controller is out of reach offers
+  **View shots offline**: Shots and History open from that copy just as they
+  do online, filters, traces and exports included; rating and deleting wait
+  for the controller. **Shot archive in the companion** controls it: with the
+  switch off, each device deletes its copy. With the Web UI password on, the
+  copy is kept only on a device that stays signed in.
 - A factory reset never deletes the archive: the companion keeps everything
   it copied and starts a new section for what comes next ("The controller's
   shot history restarted on …"). **Clear shot history** in Admin deletes the

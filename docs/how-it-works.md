@@ -519,7 +519,7 @@ every op itself:
   nothing upstream for it. A screen's
   `records` op (a record index an older Web UI asked for) is ignored: it
   goes nowhere and the screen stays open, so a page cached before an update
-  never loops on 4003. With the controller off the Web UI reads the
+  never loops on 4003. A browser's offline copy follows the
   [archive](#the-shot-and-activation-archive) over HTTPS instead.
 - `activity` is aggregated: the controller hears the longest power window of
   the visible screens, and `hidden` only when every screen is hidden.
@@ -729,6 +729,21 @@ while the controller is off still reports it and answers the reads below.
   `archiveGeneration` (shots also `archiveTrace`);
   the answer adds `holes`, `generations` (`generation`, `count`,
   `restartedAt`, `current`) and, for shots, `presets` found among those rows.
+- **A browser's offline copy.** The Web UI keeps a copy of every stored row
+  in the browser (IndexedDB) and answers its own Stats and History pages
+  from it when nothing is in reach. `GET /__companion/archive/copy/<shots|history>`
+  answers the store's index, `{"sum", "rows", "generations", "holes"}`: every
+  row newest first by (generation, id) as `[generation, id, revision, flags]`
+  (flags: 1 archive-only, 2 its trace is held, 4 × the rating), and `sum`,
+  the CRC-32 of that answer; with `?sum=` naming the sum the browser holds,
+  an unchanged store answers `{"sum", "same": true}` alone.
+  `GET .../copy/<store>/rows?keys=<generation>:<id>,...` (at most 50) answers
+  `{"rows": [{"g", "id", "body", "trace"}]}`, each row's stored body with its
+  trace in base64 (`null` without one); a key no longer stored is left out.
+  Both follow the archive reads' rules and answer `409 ARCHIVE_OFF` while
+  **Shot archive in the companion** is off; `/__companion/status` names the
+  capability as the archive's `copy: 1`, so a browser asks only a companion
+  that has it, and the controller never sees any of it.
 - **Changes.** The archive is a copy that follows the controller; the only
   changes the Web UI makes on it are `POST /__companion/archive/rate`
   (archive-only shots; a `generation` may be 0 or below for records set

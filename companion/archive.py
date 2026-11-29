@@ -266,6 +266,30 @@ MERGED = (
     ") from archive_records where device_id = ? and store = 'shots' "
     "order by generation desc, id desc"
 )
+# A browser's offline copy: each row's identity, revision and flags (archive-only, trace held,
+# rating), newest first by (generation, id); a shot's trace is the one of its own identity.
+COPY_INDEX = (
+    "select r.generation, r.id, r.rev, "
+    "(r.generation < :open or (s.oldest is not null and r.id < s.oldest)) "
+    "+ 2 * (r.store = 'shots' and exists (select 1 from archive_traces t "
+    "where t.device_id = r.device_id and t.generation = r.generation and t.id = r.id "
+    "and t.boot_id = json_extract(r.body, '$.bootId') "
+    "and t.ended_ms = json_extract(r.body, '$.endedAtMs') and t.data is not null)) "
+    "+ 4 * coalesce(json_extract(r.body, '$.rating'), 0) "
+    "from archive_records r "
+    "left join archive_sync s on s.device_id = r.device_id and s.store = r.store "
+    "and s.generation = r.generation "
+    "where r.device_id = :device and r.store = :store "
+    "order by r.generation desc, r.id desc"
+)
+COPY_ROW = (
+    "select r.generation, r.id, r.body, t.data from archive_records r "
+    "left join archive_traces t on ? = 'shots' and t.device_id = r.device_id "
+    "and t.generation = r.generation and t.id = r.id "
+    "and t.boot_id = json_extract(r.body, '$.bootId') "
+    "and t.ended_ms = json_extract(r.body, '$.endedAtMs') "
+    "where r.device_id = ? and r.store = ? and r.generation = ? and r.id = ?"
+)
 
 # The Beanconqueror endpoints' rows: the open generation's good shots, newest first; one with
 # its curve, or a list without curves.
@@ -889,6 +913,46 @@ class ArchiveStore:
             return True
 
         return await self._user(write)
+
+    # --- A browser's offline copy ---------------------------------------------------
+    async def copy_index(self, device: str | None, store: str) -> dict[str, object]:
+        """Every stored row of a store, newest first, as [generation, id, revision, flags] (1 only
+        the archive holds it, 2 its trace is here, 4 x its rating), with the store's histories and
+        gaps: what a browser compares its offline copy with."""
+
+        def read() -> dict[str, object]:
+            key = {"device": device, "store": store, "open": self._open(device, store)}
+            return {
+                "rows": [list(row) for row in self.connection.execute(COPY_INDEX, key)],
+                "generations": self._generations(device, store),
+                "holes": self._holes(device, store),
+            }
+
+        return await self._call(read)
+
+    async def copy_rows(
+        self, device: str | None, store: str, keys: Iterable[tuple[int, int]]
+    ) -> list[dict[str, object]]:
+        """The stored rows `keys` name ((generation, id); a deleted one is left out), each with its
+        trace for a shot (base64, or None)."""
+
+        def read() -> list[dict[str, object]]:
+            found = (
+                self.connection.execute(COPY_ROW, (store, device, store, g, i)).fetchone()
+                for g, i in keys
+            )
+            return [
+                {
+                    "g": row["generation"],
+                    "id": row["id"],
+                    "body": json.loads(row["body"]),
+                    "trace": base64.b64encode(row["data"]).decode() if row["data"] else None,
+                }
+                for row in found
+                if row
+            ]
+
+        return await self._call(read)
 
     # --- Facts and export ----------------------------------------------------------
     async def stats(self, device: str | None) -> dict[str, object]:
@@ -1622,6 +1686,7 @@ class Archive:
             "syncedAt": self.synced_at,
             "error": self.error,
             "replica": {store: self.state(store) for store in STORES},
+            "copy": 1,  # Answers a browser's offline copy (service.archive_copy).
             **self.counters,
         }
         if self.usable():

@@ -18,6 +18,7 @@ import sqlite3
 import threading
 import time
 import traceback
+import zlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict, TypeGuard, cast, overload
 
@@ -82,6 +83,7 @@ EARLY_MAX = 16  # Pushes kept while their full frame is read; the read takes sec
 HTTP_TIMEOUT_S = 10
 # The controller's list filters (docs/INTEGRATION_API.md): at most eight values each.
 FILTER_MAX = 8
+COPY_ROWS = 50  # Rows a browser's offline copy fetches at once: about 100 kB with their traces.
 RESULTS = frozenset({"on_recipe", "fast", "slow"})
 HISTORY_TYPES = frozenset(
     {"shot", "rinse", "backflush", "power_on", "other", "no_scale_guard_aborted"}
@@ -1742,6 +1744,48 @@ def web_app(companion: Companion) -> web.Application:
             answer["presets"] = presets
         return web.json_response(answer, headers=no_store)
 
+    async def _copy_refusal(request: web.Request) -> web.Response | None:
+        """A browser's offline copy follows the archive switch, for a browser the controller lets
+        in."""
+        refusal = await _log_refusal(request)
+        if refusal is None and not companion.archive.on:
+            return web.json_response({"error": "ARCHIVE_OFF"}, status=409)
+        return refusal
+
+    async def archive_copy(request: web.Request) -> web.Response:
+        """A store's index for a browser's offline copy, or `same` when it matches the `sum` the
+        browser holds (CRC-32 of the index answer)."""
+        refusal = await _copy_refusal(request)
+        if refusal is not None:
+            return refusal
+        index = await companion.archive.store.copy_index(
+            companion.device_id, request.match_info["store"]
+        )
+        total = zlib.crc32(json.dumps(index, separators=(",", ":")).encode())
+        if request.query.get("sum") == str(total):
+            return web.json_response({"sum": total, "same": True}, headers=no_store)
+        return web.json_response({"sum": total, **index}, headers=no_store)
+
+    async def archive_copy_rows(request: web.Request) -> web.Response:
+        """The rows `keys` names (`generation:id`, comma separated, at most COPY_ROWS) for a
+        browser's offline copy."""
+        try:
+            keys = [
+                (int(g), int(i))
+                for g, i in (key.split(":") for key in request.query["keys"].split(","))
+            ]
+        except KeyError, ValueError:
+            return _invalid()
+        if not 0 < len(keys) <= COPY_ROWS:
+            return _invalid()
+        refusal = await _copy_refusal(request)
+        if refusal is not None:
+            return refusal
+        rows = await companion.archive.store.copy_rows(
+            companion.device_id, request.match_info["store"], keys
+        )
+        return web.json_response({"rows": rows}, headers=no_store)
+
     async def archive_stats(request: web.Request) -> web.Response:
         """The Stats header over the whole history (S13), or 503 STATS_UNAVAILABLE: the browser
         then shows the controller's own header, labelled as covering only its shots, and asks
@@ -1997,6 +2041,8 @@ def web_app(companion: Companion) -> web.Application:
     app.router.add_get("/__companion/log/export", log_export)
     app.router.add_post("/__companion/log/delete", log_delete)
     app.router.add_get("/__companion/archive/{store:shots|history}", archive_rows)
+    app.router.add_get("/__companion/archive/copy/{store:shots|history}", archive_copy)
+    app.router.add_get("/__companion/archive/copy/{store:shots|history}/rows", archive_copy_rows)
     app.router.add_get("/__companion/archive/trace", archive_trace)
     app.router.add_get("/__companion/archive/stats", archive_stats)
     app.router.add_get("/__companion/archive/export", archive_export)

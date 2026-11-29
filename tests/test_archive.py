@@ -100,6 +100,25 @@ class PageJson(TypedDict, total=False):
     epoch: int
 
 
+class CopyIndex(TypedDict, total=False):
+    """A store's index for a browser's offline copy: [generation, id, revision, flags] rows."""
+
+    sum: int
+    same: bool
+    rows: list[list[int]]
+    generations: list[dict[str, int | bool | None]]
+    holes: list[dict[str, int]]
+
+
+class CopyRow(TypedDict):
+    """A row a browser's offline copy fetches by key."""
+
+    g: int
+    id: int
+    body: dict[str, object]
+    trace: str | None
+
+
 class Filter(TypedDict):
     bad: bool
     result: list[str]
@@ -1014,6 +1033,10 @@ async def scenario(monkeypatch: pytest.MonkeyPatch) -> None:
             ) as reply:
                 assert reply.status == 401
                 assert (await reply.json())["error"] == "AUTH_REQUIRED"
+            async with http.get(
+                base + "/copy/shots", headers={"X-WebUI-Session": "other"}
+            ) as reply:  # Nor does it fill a browser's offline copy.
+                assert reply.status == 401
             assert (await post("/rate", {"id": 30, "rating": 1}, {"X-WebUI-Session": "other"}))[
                 0
             ] == 401
@@ -1128,6 +1151,8 @@ async def scenario(monkeypatch: pytest.MonkeyPatch) -> None:
             async with http.get(base + "/shots?limit=5&all=1", headers=session) as reply:
                 assert reply.status == 409
                 assert (await reply.json())["error"] == "ARCHIVE_OFF"
+            await refused("/copy/shots", 409)  # So does a browser's offline copy.
+            await refused("/copy/shots/rows?keys=1:1", 409)
             await get("/shots?limit=5")
 
             # The switch as a companion restarted now, with the controller off, knows it.
@@ -1194,6 +1219,53 @@ async def scenario(monkeypatch: pytest.MonkeyPatch) -> None:
                 {"ok": True},
             )
             assert base64.b64decode(exported["traces"][0]["data"])
+
+            # --- A browser's offline copy: the index, an unchanged answer, rows by key ------
+            async def copy(path: str) -> CopyIndex:
+                return cast("CopyIndex", await get("/copy/" + path))
+
+            async def copied(path: str) -> list[CopyRow]:
+                return cast("list[CopyRow]", (await get("/copy/" + path))["rows"])
+
+            index = await copy("shots")
+            stored = await sql(
+                companion,
+                "select generation, id, rev, body from archive_records where store = 'shots' "
+                "order by generation desc, id desc",
+            )
+            assert [row[:3] for row in index["rows"]] == [list(row[:3]) for row in stored]
+            assert [row[3] >> 2 for row in index["rows"]] == [
+                json.loads(str(row[3])).get("rating") or 0 for row in stored
+            ]
+            facts = (await companion.status())["archive"]
+            assert isinstance(facts, dict)
+            assert facts["copy"] == 1
+            assert sum(row[3] & 1 for row in index["rows"]) == facts["shots"]
+            assert await copy(f"shots?sum={index['sum']}") == {"sum": index["sum"], "same": True}
+            g, i, _, flags = next(row for row in index["rows"] if row[3] & 1 and row[3] & 2)
+            rows = await copied(f"shots/rows?keys={g}:{i},99:99")
+            assert [(r["g"], r["id"]) for r in rows] == [(g, i)], "a missing key is left out"
+            assert rows[0]["body"] == next(
+                json.loads(str(body)) for sg, si, _, body in stored if (sg, si) == (g, i)
+            )
+            assert base64.b64decode(str(rows[0]["trace"]))
+            # A rating moves the index, so the copy fetches that row again.
+            rating = (flags >> 2) % 5 + 1
+            assert await post("/rate", {"generation": g, "id": i, "rating": rating}) == (
+                200,
+                {"ok": True},
+            )
+            moved = await copy(f"shots?sum={index['sum']}")
+            assert moved["sum"] != index["sum"]
+            assert next(row[3] >> 2 for row in moved["rows"] if row[:2] == [g, i]) == rating
+            activations = await copy("history")
+            assert activations["rows"]
+            assert not any(row[3] & 2 for row in activations["rows"]), "activations have no trace"
+            assert activations["generations"] == facts["generations"]["history"]
+            first = activations["rows"][0]
+            assert (await copied(f"history/rows?keys={first[0]}:{first[1]}"))[0]["trace"] is None
+            for query in ("", "?keys=x", "?keys=1:x", "?keys=" + ",".join(["1:1"] * 51)):
+                await refused(f"/copy/shots/rows{query}", 400)
 
             # --- A factory reset, then pairing again: every record stays, closed (S8, D9) --
             shots_open = (await companion.archive.store.sync_state(DEVICE, "shots"))[0]
