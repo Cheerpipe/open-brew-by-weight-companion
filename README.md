@@ -251,6 +251,7 @@ controller is using its La Marzocco connection.
   network as the controller, such as a NAS, a Raspberry Pi or a home server.
   Docker Desktop on a Mac or Windows PC cannot announce `.local` names to the
   rest of the network.
+- **Git** on that computer, to download and update the companion.
 - If ports 80 and 443 are already in use on that server, for example by
   Home Assistant or another reverse proxy, a **free IP address** for the
   companion, outside the range your router hands out automatically. The setup
@@ -258,11 +259,16 @@ controller is using its La Marzocco connection.
 
 ## Install and run
 
-Run this on the server:
+Open a terminal on the server (for example, over SSH) and run:
 
 ```bash
-git clone https://github.com/Cheerpipe/open-brew-by-weight-companion.git && cd open-brew-by-weight-companion && ./setup
+cd ~ && git clone https://github.com/Cheerpipe/open-brew-by-weight-companion.git && cd open-brew-by-weight-companion && ./setup
 ```
+
+This installs the companion in `open-brew-by-weight-companion`, inside your
+home folder. Keep that folder: it holds your settings and, unless you change
+`COMPANION_DATA`, your data. To install it somewhere else, replace `cd ~` with
+`cd /your/folder`, and use that folder in the commands below.
 
 `./setup` looks at your network and decides on its own wherever it can:
 
@@ -313,7 +319,7 @@ this repository, which takes about a minute the first time.
 Get the latest version, then rebuild and check it:
 
 ```bash
-git pull && ./setup --yes
+cd ~/open-brew-by-weight-companion && git pull && ./setup --yes
 ```
 
 Your settings and the `data` folder are kept, so devices stay set up. The one
@@ -323,7 +329,7 @@ address: every device needs the new certificate once, from the setup page.
 ### Stop
 
 ```bash
-docker compose down
+cd ~/open-brew-by-weight-companion && docker compose down
 ```
 
 This stops and removes the container but keeps `.env` and the `data` folder;
