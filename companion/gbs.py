@@ -17,6 +17,7 @@ import math
 import os
 import re
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
@@ -35,6 +36,7 @@ BACKOFF_S = (60.0, 120.0)  # After the first retry, which waits one cadence.
 PAIR_UNPAIRED_S, LATE_JOB_S, JOB_WINDOW_S = 60.0, 60.0, 180.0
 RESULT_RETRY_S, CANCEL_RETRY_S, RETRY_S, TIMEOUT_S = 120.0, 20.0, 5.0, 8.0
 PORT = 30001
+JOBS_MAX, SEEN_JOBS = 4, 8  # jobs read from one answer; job ids remembered as seen
 SKEW_S = 3.0  # The controller's and the companion's wall clocks may differ this much.
 BODY_MAX = 1024
 CUTS = frozenset(
@@ -179,7 +181,7 @@ def request_body(request: Request, **v: object) -> str:
     if request == "brew_accept":
         return (
             f'{{"version":1,"pairingId":{v["pairing"]},"grindUuid":"{v["uuid"]}",'
-            f'"groupHeadId":1,"doseType":{v["dose"]}}}'
+            f'"groupHeadId":0,"doseType":{v["dose"]}}}'
         )
     return (
         f'{{"version":1,"pairingId":{v["pairing"]},"grindUuid":"{v["uuid"]}",'
@@ -203,7 +205,7 @@ class Reply:
     code: int = 0
     pairing: int = 0
     accepted: bool = False
-    job: Job | None = None
+    jobs: tuple[Job, ...] = ()  # grouphead 1's jobs, in the grinder's order
 
 
 def _uint(source: Mapping[str, object], key: str) -> int | None:
@@ -219,7 +221,8 @@ _ERRORS = {
 
 
 def parse_reply(request: Request, http: int, body: str) -> Reply:
-    """A grinder's answer as the controller reads it (gbsParseResponse)."""
+    """A grinder's answer as the controller reads it (gbsParseResponse). 403, or a `ClientError*`
+    status without a meaning of its own, is the grinder refusing: a retry would only repeat it."""
     if http == 403:
         return Reply("refused")
     if not 200 <= http <= 299:
@@ -233,6 +236,8 @@ def parse_reply(request: Request, http: int, body: str) -> Reply:
     status = root.get("status")
     if isinstance(status, str) and status in _ERRORS:
         return Reply(_ERRORS[status])
+    if isinstance(status, str) and status.startswith("ClientError"):
+        return Reply("refused")
     if isinstance(status, str) and status != "Ok":
         return Reply("failed")
     if request == "pair_apply":
@@ -250,21 +255,20 @@ def parse_reply(request: Request, http: int, body: str) -> Reply:
     jobs = root.get("brewJobs")
     if not isinstance(jobs, list):
         return Reply("malformed")
-    for job in jobs:
-        if not isinstance(job, dict) or not uuid_valid(job.get("grindUuid")):
-            continue
-        if "groupHeadId" in job and _uint(job, "groupHeadId") != 1:
-            continue  # Grouphead 1 only.
-        return Reply(
-            "ok",
-            job=Job(
-                str(job["grindUuid"]),
-                _uint(job, "doseTypeExpected") or 0,
-                _uint(job, "durationExpectedMs") or 0,
-                _uint(job, "brewWeightExpectedMg") or 0,
-            ),
+    listed = [
+        Job(
+            str(job["grindUuid"]),
+            _uint(job, "doseTypeExpected") or 0,
+            _uint(job, "durationExpectedMs") or 0,
+            _uint(job, "brewWeightExpectedMg") or 0,
         )
-    return Reply("ok")
+        for job in jobs
+        if isinstance(job, dict)
+        and uuid_valid(job.get("grindUuid"))
+        # Grouphead 1 only, which the grinder counts as 0.
+        and ("groupHeadId" not in job or _uint(job, "groupHeadId") == 0)
+    ]
+    return Reply("ok", jobs=tuple(listed[:JOBS_MAX]))
 
 
 @dataclass(frozen=True)
@@ -417,6 +421,7 @@ class Push:
     job_prior: float = 0.0
     result: Result | None = None
     poll_now: bool = False
+    seen: deque[str] = field(default_factory=lambda: deque(maxlen=SEEN_JOBS))
 
     def next(self, now: float) -> Request | None:
         if self.link in {"identity", "unpaired"}:
@@ -481,16 +486,17 @@ class Push:
                 elif now - self.refused_since >= PAIR_UNPAIRED_S:
                     self.link = "unpaired"
                 return
-            job = answer.job
-            if (
-                job
-                and (self.job is None or self.job.uuid != job.uuid)
-                and not (self.result is not None and self.result.uuid == job.uuid)
-            ):
-                self.job, self.job_taken, self.job_seen = job, False, wall
+            # The job in hand listed again was handed out again: take it again. A job never
+            # listed before (the last of them) is a newer grind and supersedes it; an older job
+            # handed out again is left to time out.
+            held = self.job.uuid if self.job else None
+            fresh = [job for job in answer.jobs if job.uuid != held and job.uuid not in self.seen]
+            if fresh:
+                self.job, self.job_taken, self.job_seen = fresh[-1], False, wall
                 self.job_prior = self.last_poll if self.last_poll is not None else wall - POLL_S
-            elif job and self.job is not None:
-                self.job_taken = False  # Handed out again: take it again.
+            elif any(job.uuid == held for job in answer.jobs):
+                self.job_taken = False
+            self.seen.extend(dict.fromkeys(job.uuid for job in fresh))
             self.last_poll = wall
         elif request == "brew_accept":
             if self.result is not None and self.result.retake:

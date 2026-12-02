@@ -26,6 +26,13 @@ ROOT = Path(__file__).resolve().parents[1]
 V = json.loads((ROOT / "tests/fixtures/mahlkonig-gbs-v1.vectors.json").read_text())
 LINK = json.loads((ROOT / "tests/fixtures/companion-link-v1.vectors.json").read_text())["gbs"]
 PUSH = V["push"]
+PUSH_CFG = {
+    "m": "e65w",
+    "h": "192.168.1.87",
+    "d": "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b",
+    "p": 4821,
+    "fp": "0" * 64,
+}
 
 
 def test_reporting_rules_match_the_controller() -> None:
@@ -86,14 +93,11 @@ def test_attribution_and_bodies_match_the_controller() -> None:
             assert reply.accepted is case["accepted"]
         if "pairingId" in case:
             assert reply.pairing == case["pairingId"]
-        if "job" in case:
-            job = case["job"]
-            if job is None:
-                assert reply.job is None, case["name"]
-            else:
-                assert reply.job == gbs.Job(
-                    job["grindUuid"], job["doseType"], job["durationMs"], job["weightMg"]
-                )
+        if "jobs" in case:
+            assert reply.jobs == tuple(
+                gbs.Job(job["grindUuid"], job["doseType"], job["durationMs"], job["weightMg"])
+                for job in case["jobs"]
+            ), case["name"]
 
 
 def test_cfg_and_frames_match_the_link_vectors() -> None:
@@ -338,17 +342,17 @@ def test_push_never_loops_on_a_refusing_grinder() -> None:
     job, gone = gbs.Job("job-1", 2), gbs.Reply("job_not_existing")
     good = gbs.Report(True, 28400, 36210)
     push = gbs.Push()
-    push.reply("brew_jobs", gbs.Reply("ok", job=job), 0.0, 1000.0)
+    push.reply("brew_jobs", gbs.Reply("ok", jobs=(job,)), 0.0, 1000.0)
     assert push.next(0.0) == "brew_accept"
     push.reply("brew_accept", None, 0.1, 1000.1)
     assert push.job is not None
     assert push.next(0.1) is None
     assert push.next(0.1 + gbs.POLL_S) == "brew_jobs"
-    push.reply("brew_jobs", gbs.Reply("ok", job=job), 2.2, 1002.2)
+    push.reply("brew_jobs", gbs.Reply("ok", jobs=(job,)), 2.2, 1002.2)
     assert push.next(2.2) == "brew_accept"
     # A retake the grinder refuses ends the result; one poll follows.
     late = gbs.Push()
-    late.reply("brew_jobs", gbs.Reply("ok", job=job), 0.0, 1000.0)
+    late.reply("brew_jobs", gbs.Reply("ok", jobs=(job,)), 0.0, 1000.0)
     assert late.claim(gbs.Shot(1, 1005.0, 1033.4, good), b"\0" * 16, 40.0)
     assert late.next(40.0) == "brew_accept"  # The claimed job's retake.
     late.reply("brew_accept", gone, 40.5, 1040.5)
@@ -356,7 +360,7 @@ def test_push_never_loops_on_a_refusing_grinder() -> None:
     assert late.next(40.5) == "brew_jobs"
     # OngoingJobNotExisting after every take: paced, and over after 120 s.
     stuck = gbs.Push()
-    stuck.reply("brew_jobs", gbs.Reply("ok", job=job), 0.0, 1000.0)
+    stuck.reply("brew_jobs", gbs.Reply("ok", jobs=(job,)), 0.0, 1000.0)
     stuck.reply("brew_accept", gbs.Reply("ok"), 0.1, 1000.1)
     assert stuck.claim(gbs.Shot(1, 1005.0, 1033.4, good), b"\0" * 16, 40.0)
     now, requests = 40.0, 0
@@ -441,7 +445,8 @@ def test_older_peers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
                 }
             )
             assert companion.gbs.facts()["own"] is True
-            assert {companion.ping_route} == {"companion"}
+            # The controller cannot take an E64 WS over: the slow pings stay.
+            assert {companion.ping_route} == {"direct"}
             sent = [companion.outbox.get_nowait() for _ in range(companion.outbox.qsize())]
             assert {"t": "gbs", "own": True, "st": "lost", "ok": 0} in sent
             assert (await companion.status())["gbs"] == {
@@ -458,6 +463,49 @@ def test_older_peers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
                 {"t": "cfg", "ui": True, "log": False, "archive": True, "bc": "off"}
             )
             assert "gbs" in companion.sync_due
+            # An E65/E80 the controller takes over when the pings stop: 15 s pings.
+            companion.sync_hold = False
+            await companion._on_frame(
+                {"t": "cfg", "ui": True, "log": False, "archive": True, "bc": "off"}
+                | {"gbs": PUSH_CFG}
+            )
+            assert {companion.ping_route} == {"companion"}
             await companion.logs.close()
 
     asyncio.run(scenario())
+
+
+def test_push_takes_the_newest_job_and_drops_a_refused_one() -> None:
+    """An older job handed out again (a purge ground before the dose) neither replaces the job in
+    hand nor takes its shot; of new jobs in one answer the last listed counts; a ClientError take
+    drops the job without a back-off or an unreach flap (the firmware's testPushJobs)."""
+    purge, dose = gbs.Job("job-1", 2), gbs.Job("job-2", 1)
+    ok = gbs.Reply("ok")
+    push = gbs.Push()
+    push.reply("brew_jobs", gbs.Reply("ok", jobs=(purge,)), 0.0, 1000.0)
+    push.reply("brew_accept", ok, 0.1, 1000.1)
+    push.reply("brew_jobs", gbs.Reply("ok", jobs=(dose,)), 20.0, 1020.0)
+    push.reply("brew_accept", ok, 20.1, 1020.1)
+    push.reply("brew_jobs", gbs.Reply("ok", jobs=(purge,)), 52.0, 1052.0)
+    assert (push.job, push.job_taken, push.job_seen) == (dose, True, 1020.0)
+    push.reply("brew_jobs", gbs.Reply("ok", jobs=(purge, dose)), 54.0, 1054.0)
+    assert (push.job, push.job_taken) == (dose, False)  # Listed again: take it again.
+    good = gbs.Shot(7, 1030.0, 1058.0, gbs.Report(True, 28000, 36000))
+    assert push.claim(good, bytes(16), 70.0)
+    assert push.result is not None
+    assert push.result.uuid == "job-2"
+    two = gbs.Push()
+    two.reply("brew_jobs", gbs.Reply("ok", jobs=(purge, dose)), 0.0, 1000.0)
+    assert two.job == dose
+    # brewAccept answered ClientErrorBrewJobNotExisting: a refusal, not a failure.
+    gone = gbs.Push()
+    gone.reply("brew_jobs", gbs.Reply("ok", jobs=(purge,)), 0.0, 1000.0)
+    refused = gbs.parse_reply("brew_accept", 200, '{"status":"ClientErrorBrewJobNotExisting"}')
+    gone.reply("brew_accept", refused, 0.1, 1000.1)
+    assert gone.job is None
+    assert gone.link == "ok"
+    assert gone.failures == 0
+    assert gone.due_at == gbs.POLL_S
+    gone.reply("brew_jobs", gbs.Reply("ok", jobs=(purge,)), 2.0, 1002.0)
+    assert gone.job is None
+    assert gone.next(2.0) is None

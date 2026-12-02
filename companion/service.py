@@ -601,8 +601,11 @@ class Companion:
 
     @property
     def ping_route(self) -> Route:
-        """The ping cadence: 15 s while the companion carries La Marzocco or the grinder."""
-        return "companion" if self.route == "companion" or self.gbs.own else "direct"
+        """The ping cadence: 15 s while the companion carries La Marzocco or an E65/E80, which the
+        controller takes over once the pings stop. An E64 WS polls the address it was given, so
+        the controller could not take it over: it keeps the 120 s pings."""
+        setup = self.gbs.setup
+        return "companion" if self.route == "companion" or (setup and setup.push) else "direct"
 
     async def run_gbs(self) -> None:
         """The Mahlkönig service's steps; nothing happens until cfg.gbs names a grinder."""

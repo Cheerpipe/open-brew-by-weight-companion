@@ -883,9 +883,10 @@ integration, the shot archive and **Mahlkönig through the companion** are on:
 `{"m":"e64ws"}`, or for a paired E65/E80 its model, address, `brewDeviceId`,
 pairing id and the certificate's SHA-256 (`fp`). Pairing always happens on the
 controller. The companion answers with `{"t":"gbs","own","st","ok"}` on change
-(a sync request, so never during a shot) and pings every 15 s while it owns the
-grinder; without the link it stops asking an E65/E80, so the controller takes
-over.
+(a sync request, so never during a shot) and pings every 15 s while it owns an
+E65/E80; without the link it stops asking it, so the controller takes over. An
+E64 WS polls the address it was given, which the controller cannot take over,
+so the link keeps its 120 s pings.
 
 - **E64 WS**: nginx passes `/api/v2/` on the HTTP port only (port 80 for the
   grinder) with the `Host` (checked like Beanconqueror's) and `X-Real-IP`
@@ -893,9 +894,14 @@ over.
   machine are the firmware's.
 - **E65/E80**: every 2 s a new HTTPS connection to port 30001, pinned with
   `aiohttp.Fingerprint`; a job is taken at once, and after a shot the result
-  goes first, then one poll. Back-off 60 and 120 s when the grinder does not
-  answer; 403 for 60 s means its pairing was removed; another certificate
-  stops everything until the controller re-trusts it.
+  goes first, then one poll. Grouphead 1 is `groupHeadId` 0 on the wire. A new
+  job is one never listed before (the last 8 ids are remembered), so an older
+  job handed out again, such as a purge ground before the dose, neither
+  replaces the job in hand nor takes its shot. Back-off 60 and 120 s when the
+  grinder does not answer; 403 for 60 s means its pairing was removed; any
+  other `ClientError*` status is a refusal, never a failure (a refused take
+  drops the job); another certificate stops everything until the controller
+  re-trusts it.
 - **Shots** come from the archive right after each shot. A grind is matched to
   the first new shot that started after it, by the controller's clock (with a
   3 s allowance between the two clocks) or, without one, by the `hold` frame

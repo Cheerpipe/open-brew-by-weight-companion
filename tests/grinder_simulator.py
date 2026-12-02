@@ -175,7 +175,7 @@ class PushGrinder:
                 "brewJobs": [
                     {
                         "grindUuid": j.uuid,
-                        "groupHeadId": 1,
+                        "groupHeadId": 0,  # Grouphead 1, counted from 0.
                         "doseTypeExpected": j.dose,
                         "durationExpectedMs": float(j.duration_ms),
                         "brewWeightExpectedMg": float(j.weight_mg),
@@ -186,9 +186,11 @@ class PushGrinder:
             }
         elif name == "brewAccept":
             wanted = next((j for j in self.jobs if j.uuid == body.get("grindUuid")), None)
-            if wanted is not None:
+            # A job it no longer has, or one taken for a group head it has not (Grouphead 1 is 0).
+            ok = wanted is not None and body.get("groupHeadId") == 0
+            if wanted is not None and ok:
                 wanted.taken = wanted.handed = now
-            answer = {"status": "Ok" if wanted is not None else "ClientErrorOngoingJobNotExisting"}
+            answer = {"status": "Ok" if ok else "ClientErrorBrewJobNotExisting"}
         else:
             done = next(
                 (j for j in self.jobs if j.uuid == body.get("grindUuid") and j.taken is not None),
