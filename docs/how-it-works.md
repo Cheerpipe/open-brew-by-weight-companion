@@ -770,7 +770,10 @@ while the controller is off still reports it and answers the reads below.
   port held to the firmware's golden vectors
   `tests/fixtures/stats-header-v1.vectors.json`, checksum-pinned), and `good`
   the good shots the filters keep, from which the browser offers the window
-  choices. `days=<since>,<until>` instead of `window` covers a range of the
+  choices. Its timed shots carry their own recipe window and stored verdict
+  (`cons.f`, `cons.s`, `cons.v`) for the Recipe timing chart; the archive
+  already keeps both for every shot, so older shots chart too.
+  `days=<since>,<until>` instead of `window` covers a range of the
   controller's local days (since 1970-01-01, both included, as the
   controller's `days`): the dated shots in it, up to their newest 1,000. The header's preset chart, its consistency guard flags (`cons.g`)
   and its cut accuracy series (`cut`) follow `active`, as the controller's

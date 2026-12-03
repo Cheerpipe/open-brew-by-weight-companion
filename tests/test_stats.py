@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 ROOT = Path(__file__).resolve().parents[1]
 VECTORS = ROOT / "tests/fixtures/stats-header-v1.vectors.json"
-SHA256 = "8f431ee02d5a026e18402e4a18857b8c22fea3e4126c52b6d362dd3cab12fa92"
+SHA256 = "feecfbda84c5f7e9a6b279c13a0945075cd0d89fd4ed0dd21d804f3e22d358ae"
 
 
 class VectorRow(stats.Row, TypedDict):
@@ -97,8 +97,11 @@ def test_vectors_are_the_firmwares() -> None:
     )
     vectors = load()
     assert vectors["version"] == 1
-    assert len(vectors["cases"]) >= 14
+    assert len(vectors["cases"]) >= 15
     assert any("days" in case for case in vectors["cases"]), "ranges of days are covered"
+    cons = [case["header"]["cons"] for case in vectors["cases"]]
+    assert any(isinstance(c.get("f"), list) for c in cons), "differing windows are covered"
+    assert any("f" in c and "v" not in c for c in cons), "shots all on recipe are covered"
 
 
 def test_golden_cases() -> None:

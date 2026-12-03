@@ -1,7 +1,8 @@
 """The Web UI Stats header over the whole history: a port of the firmware's formatStatsHeader.
 
 The firmware builds the header (the aggregate, both density charts, the
-consistency series, the filter facets, the chosen preset and its cut series)
+consistency and recipe timing series, the filter facets, the chosen preset and
+its cut series)
 over its newest 1000 shots; the
 companion builds the same header over the merged history and the browser
 draws it with the same renderer. The port follows the firmware line for line
@@ -114,6 +115,9 @@ class Consistency(TypedDict):
     t: list[int | None]
     p: int | list[int]
     g: NotRequired[list[int]]
+    f: NotRequired[int | list[int]]
+    s: NotRequired[int | list[int]]
+    v: NotRequired[list[int]]
 
 
 class Cut(TypedDict):
@@ -380,7 +384,6 @@ def header(
             continue
         timed.append(record)
         own += bool(active) and record.preset == active
-    one_preset = all(record.preset == timed[0].preset for record in timed)
     dens: list[Density | bool | None] = [
         density(timed) if timed else None,
         density([r for r in timed if active and r.preset == active])
@@ -389,12 +392,16 @@ def header(
     ]
     cons: Consistency = {
         "t": [record.arrival for record in reversed(timed)],
-        "p": (timed[0].preset if timed else 0)
-        if one_preset
-        else [record.preset for record in reversed(timed)],
+        "p": shared([record.preset for record in reversed(timed)]),
     }
     if any(record.guard for record in timed):
         cons["g"] = [record.guard for record in reversed(timed)]
+    # Each shot's own window and, unless all are on recipe, its verdict.
+    if timed:
+        cons["f"] = shared([record.fast for record in reversed(timed)])
+        cons["s"] = shared([record.slow for record in reversed(timed)])
+    if any(record.result for record in timed):
+        cons["v"] = [record.result for record in reversed(timed)]
     presets: list[list[int | str]] = []
     scales: list[list[int | str]] = []
     for record in records:
@@ -433,12 +440,8 @@ def header(
     ][:window][::-1]
     if cuts:
         cut: Cut = {
-            "t": cuts[0].goal
-            if all(record.goal == cuts[0].goal for record in cuts)
-            else [record.goal for record in cuts],
-            "p": cuts[0].preset
-            if all(record.preset == cuts[0].preset for record in cuts)
-            else [record.preset for record in cuts],
+            "t": shared([record.goal for record in cuts]),
+            "p": shared([record.preset for record in cuts]),
             "e": [known(record.actual) - 10 * record.goal for record in cuts],
         }
         if any(record.guard for record in cuts):
@@ -446,6 +449,12 @@ def header(
         with_cut: CutHeader = {**built_header, "cut": cut}
         return with_cut
     return built_header
+
+
+def shared(values: list[int]) -> int | list[int]:
+    """appendStatsShared: one number when every shot shares it (0 without shots), else the
+    series."""
+    return values[0] if len(set(values)) == 1 else values or 0
 
 
 def good(
