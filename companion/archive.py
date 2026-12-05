@@ -262,7 +262,8 @@ MERGED = (
     "'presetName', json_extract(body, '$.presetName'), "
     "'scaleName', json_extract(body, '$.scaleName'), "
     "'hasWallTime', json_extract(body, '$.hasWallTime'), "
-    "'endedAtLocalSec', json_extract(body, '$.endedAtLocalSec')"
+    "'endedAtLocalSec', json_extract(body, '$.endedAtLocalSec'), "
+    "'id', id, 'number', json_extract(body, '$.number')"
     ") from archive_records where device_id = ? and store = 'shots' "
     "order by generation desc, id desc"
 )

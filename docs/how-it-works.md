@@ -773,6 +773,8 @@ while the controller is off still reports it and answers the reads below.
   choices. Its timed shots carry their own recipe window and stored verdict
   (`cons.f`, `cons.s`, `cons.v`) for the Recipe timing chart; the archive
   already keeps both for every shot, so older shots chart too.
+  Both the timed shots and the cuts also carry each shot's number
+  (`cons.n`, `cut.n`), so a chart cursor names the shot as Shots does.
   `days=<since>,<until>` instead of `window` covers a range of the
   controller's local days (since 1970-01-01, both included, as the
   controller's `days`): the dated shots in it, up to their newest 1,000. The header's preset chart, its consistency guard flags (`cons.g`)

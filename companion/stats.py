@@ -68,6 +68,8 @@ FIELDS = (
     "scaleName",
     "hasWallTime",
     "endedAtLocalSec",
+    "id",
+    "number",
 )
 
 
@@ -90,6 +92,8 @@ class Row(TypedDict, total=False):
     scaleName: str | None
     hasWallTime: int | None  # true, or 1 as the archive reads it back (json_extract)
     endedAtLocalSec: int | None
+    id: int
+    number: int | None
 
 
 class Aggregate(TypedDict):
@@ -118,6 +122,7 @@ class Consistency(TypedDict):
     f: NotRequired[int | list[int]]
     s: NotRequired[int | list[int]]
     v: NotRequired[list[int]]
+    n: NotRequired[list[int]]
 
 
 class Cut(TypedDict):
@@ -125,6 +130,7 @@ class Cut(TypedDict):
     p: int | list[int]
     e: list[int]
     g: NotRequired[list[int]]
+    n: NotRequired[list[int]]
 
 
 class Facets(TypedDict):
@@ -190,6 +196,7 @@ class Record:
         "goal",
         "guard",
         "local",
+        "number",
         "preset",
         "preset_name",
         "result",
@@ -218,6 +225,8 @@ class Record:
         self.preset, self.preset_name = row.get("presetId") or 0, row.get("presetName") or ""
         self.scale = row.get("scaleName") or ""
         self.wall, self.local = bool(row.get("hasWallTime")), row.get("endedAtLocalSec") or 0
+        # The tag Shots shows; the id when the shot has none.
+        self.number = row.get("number") or row.get("id") or 0
 
     def bad_reason(self) -> str | None:
         """shotLogBadReason: over 12 s with a settled yield over 2 g."""
@@ -402,6 +411,8 @@ def header(
         cons["s"] = shared([record.slow for record in reversed(timed)])
     if any(record.result for record in timed):
         cons["v"] = [record.result for record in reversed(timed)]
+    if any(record.number for record in timed):
+        cons["n"] = [record.number for record in reversed(timed)]
     presets: list[list[int | str]] = []
     scales: list[list[int | str]] = []
     for record in records:
@@ -446,6 +457,8 @@ def header(
         }
         if any(record.guard for record in cuts):
             cut["g"] = [record.guard for record in cuts]
+        if any(record.number for record in cuts):
+            cut["n"] = [record.number for record in cuts]
         with_cut: CutHeader = {**built_header, "cut": cut}
         return with_cut
     return built_header

@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 
 ROOT = Path(__file__).resolve().parents[1]
 VECTORS = ROOT / "tests/fixtures/companion-records-v1.vectors.json"
-SHA256 = "51424126919d1aaad1839ddf4ca847ed7ca51ea747d9df9e774da42e053ed70f"
+SHA256 = "c289b9bc4e728413ce80cf2dd3725e9964fc87aeda48d7a2ddcd94b6b439a0c1"
 DEVICE = "AA:BB:CC:DD:EE:FF"
 
 

@@ -23,11 +23,10 @@ if TYPE_CHECKING:
 
 ROOT = Path(__file__).resolve().parents[1]
 VECTORS = ROOT / "tests/fixtures/stats-header-v1.vectors.json"
-SHA256 = "feecfbda84c5f7e9a6b279c13a0945075cd0d89fd4ed0dd21d804f3e22d358ae"
+SHA256 = "b9778034a41b47cc89d665aa140daca937280a8f63a0b97a6544f3e94ee69c4e"
 
 
 class VectorRow(stats.Row, TypedDict):
-    id: int
     badReason: str | None
 
 
