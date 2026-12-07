@@ -645,6 +645,8 @@ async def parity(
     ):
         await refused(f"/shots?limit=5&{bad}", 400)
     await refused("/history?limit=5&sort=rating", 400)  # History has no rating order.
+    await get("/history?limit=5&types=backflush,cleaning")  # Full clean is its own type.
+    await refused("/history?limit=5&types=descale", 400)
 
 
 class Recorded(TypedDict):

@@ -209,6 +209,15 @@ def test_an_op_number_must_be_finite() -> None:
             mux._integer(value, 0, 10)
 
 
+def test_history_types_follow_the_firmware() -> None:
+    """Every History type the controller filters by, Full clean included, passes in its
+    order; an unknown one is refused."""
+    assert mux._types({"types": ["cleaning", "backflush"]}) == ("backflush", "cleaning")
+    assert mux._types({"types": list(mux.HISTORY_TYPES)}) == mux.HISTORY_TYPES
+    with pytest.raises(mux.InvalidOpError):
+        mux._types({"types": ["descale"]})
+
+
 def test_replay_fixture_is_the_firmwares() -> None:
     assert hashlib.sha256(REPLAY.read_bytes()).hexdigest() == REPLAY_SHA256, (
         "the replay fixture differs from the firmware's: copy its file again"

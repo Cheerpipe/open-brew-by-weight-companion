@@ -86,7 +86,7 @@ FILTER_MAX = 8
 COPY_ROWS = 50  # Rows a browser's offline copy fetches at once: about 100 kB with their traces.
 RESULTS = frozenset({"on_recipe", "fast", "slow"})
 HISTORY_TYPES = frozenset(
-    {"shot", "rinse", "backflush", "power_on", "other", "no_scale_guard_aborted"}
+    {"shot", "rinse", "backflush", "cleaning", "power_on", "other", "no_scale_guard_aborted"}
 )
 SERIAL_FORBIDDEN = set("\r\n:\\/")
 
