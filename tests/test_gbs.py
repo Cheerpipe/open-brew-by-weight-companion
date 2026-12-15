@@ -355,9 +355,43 @@ def test_push_never_loops_on_a_refusing_grinder() -> None:
     late.reply("brew_jobs", gbs.Reply("ok", jobs=(job,)), 0.0, 1000.0)
     assert late.claim(gbs.Shot(1, 1005.0, 1033.4, good), b"\0" * 16, 40.0)
     assert late.next(40.0) == "brew_accept"  # The claimed job's retake.
+    assert not late.delivers("brew_accept", gone)
     late.reply("brew_accept", gone, 40.5, 1040.5)
     assert late.result is None
     assert late.next(40.5) == "brew_jobs"
+    # A brew_done whose reply was lost, then OngoingJobNotExisting: the retake tells. Handed out
+    # again, the job never got the result; refused, the lost try was the one the grinder took.
+    for handed_out in (True, False):
+        lost = gbs.Push()
+        lost.reply("brew_jobs", gbs.Reply("ok", jobs=(job,)), 0.0, 1000.0)
+        lost.reply("brew_accept", gbs.Reply("ok"), 0.1, 1000.1)
+        assert lost.claim(gbs.Shot(1, 1005.0, 1033.4, good), b"\0" * 16, 40.0)
+        assert not lost.delivers("brew_done", None)
+        lost.reply("brew_done", None, 40.0, 1040.0)
+        result = lost.result
+        assert result is not None
+        assert result.unanswered
+        lost.reply("brew_done", gone, 45.0, 1045.0)
+        assert result.retake
+        assert lost.next(50.0) == "brew_accept"
+        taken = gbs.Reply("ok" if handed_out else "refused")
+        assert lost.delivers("brew_accept", taken) is not handed_out
+        assert not lost.delivers("brew_accept", None)
+        lost.reply("brew_accept", taken, 50.0, 1050.0)
+        assert (lost.result is not None) is handed_out
+        assert not result.unanswered
+    answered = gbs.Push()  # An error is an answer: a refused retake after it delivers nothing.
+    answered.reply("brew_jobs", gbs.Reply("ok", jobs=(job,)), 0.0, 1000.0)
+    answered.reply("brew_accept", gbs.Reply("ok"), 0.1, 1000.1)
+    assert answered.claim(gbs.Shot(1, 1005.0, 1033.4, good), b"\0" * 16, 40.0)
+    answered.reply("brew_done", gbs.Reply("failed"), 40.0, 1040.0)
+    answered.reply("brew_done", gone, 45.0, 1045.0)
+    assert not answered.delivers("brew_accept", gbs.Reply("refused"))
+    quiet = gbs.Push()
+    quiet.reply("brew_jobs", gbs.Reply("ok", jobs=(job,)), 0.0, 1000.0)
+    assert quiet.claim(gbs.Shot(1, 1005.0, 1033.4, gbs.Report(False, 0, 0)), b"\0" * 16, 40.0)
+    quiet.reply("brew_done", None, 40.0, 1040.0)
+    assert not quiet.delivers("brew_accept", gbs.Reply("refused"))
     # OngoingJobNotExisting after every take: paced, and over after 120 s.
     stuck = gbs.Push()
     stuck.reply("brew_jobs", gbs.Reply("ok", jobs=(job,)), 0.0, 1000.0)
@@ -509,3 +543,33 @@ def test_push_takes_the_newest_job_and_drops_a_refused_one() -> None:
     gone.reply("brew_jobs", gbs.Reply("ok", jobs=(purge,)), 2.0, 1002.0)
     assert gone.job is None
     assert gone.next(2.0) is None
+
+
+def test_host_valid_matches_the_firmware() -> None:
+    """gbsHostValid's cases: addresses that only look like one are refused."""
+    good_ones = ("192.168.1.87", "grinder.local", "0.0.0.0", "255.255.255.255", "e65w-1.lan")
+    for good in (*good_ones, "192.168.001.007"):  # Octal and decimal agree under 8.
+        assert gbs.host_valid(good), good
+    for bad in (
+        "",
+        "a b",
+        "x/y",
+        "-x",
+        "a" * 48,
+        "1.2.3.256",
+        "1.2.3",
+        "1.2.3.4.5",
+        "192.168.1.087",
+        "192.168.010.8",
+        "1.2.3.1000",
+        "a..b",
+        "grinder.local.",
+        ".x",
+        "x-.lan",
+        "a.-b",
+        "grinder.1",
+        "a.b.c.1",
+        "\u0661.\u0662.\u0663.\u0664",  # Arabic-Indic digits
+        None,
+    ):
+        assert not gbs.host_valid(bad), bad

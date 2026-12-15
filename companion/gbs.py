@@ -50,7 +50,7 @@ CUTS = frozenset(
     }
 )
 _UUID = re.compile(r"[A-Za-z0-9-]{1,40}")
-_HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{0,46}")
+_LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?")
 _NAME = "Open Brew by Weight"
 type Request = Literal["pair_apply", "pair_status", "brew_jobs", "brew_accept", "brew_done"]
 PATHS: dict[Request, str] = {
@@ -157,7 +157,19 @@ def uuid_valid(text: object) -> bool:
 
 
 def host_valid(text: object) -> bool:
-    return isinstance(text, str) and _HOST.fullmatch(text) is not None
+    """gbsHostValid: an IPv4 literal (four parts up to 255; a leading zero makes IP parsers read a
+    part as octal, so such a part must be under 8, where both readings agree) or a name of labels
+    whose last is not all digits."""
+    if not isinstance(text, str) or not 0 < len(text) < 48:
+        return False
+    labels = text.split(".")
+    if not all(_LABEL.fullmatch(label) for label in labels):
+        return False
+    if not labels[-1].isdigit():
+        return True
+    return len(labels) == 4 and all(
+        p.isdigit() and len(p) <= 3 and int(p) <= (7 if p[0] == "0" else 255) for p in labels
+    )
 
 
 def uuid_v4(random: bytes) -> str:
@@ -404,6 +416,7 @@ class Result:
     retry_at: float
     retake: bool
     shot: int
+    unanswered: bool = False  # A brew_done got no reply: it may have reached the grinder.
 
 
 @dataclass
@@ -459,6 +472,22 @@ class Push:
             Shot(0, self.job_seen + 0.001, self.job_seen + 0.001, Report(False, 0, 0)), random, now
         )
 
+    def delivers(self, request: Request, answer: Reply | None) -> bool:
+        """gbsPushDelivers: brew_done answered ok, or, after a brew_done whose reply was lost, a
+        refused retake: the grinder no longer has the job because that try reached it. Ask before
+        reply(), which settles the result."""
+        result = self.result
+        if answer is None or result is None or not result.report.success:
+            return False
+        if request == "brew_done":
+            return answer.status == "ok"
+        return (
+            request == "brew_accept"
+            and result.retake
+            and result.unanswered
+            and answer.status in {"refused", "job_not_existing"}
+        )
+
     def reply(self, request: Request, answer: Reply | None, now: float, wall: float) -> None:
         """`answer` None: no answer (a connect error, a timeout, a TLS failure)."""
         if answer is None or answer.status in {"failed", "malformed"}:
@@ -469,6 +498,7 @@ class Push:
             )
             if self.result is not None:
                 limit = RESULT_RETRY_S if self.result.report.success else CANCEL_RETRY_S
+                self.result.unanswered |= request == "brew_done" and answer is None
                 self.result.retry_at = now + RETRY_S
                 if now - self.result.since >= limit:
                     self.result = None
@@ -500,8 +530,10 @@ class Push:
             self.last_poll = wall
         elif request == "brew_accept":
             if self.result is not None and self.result.retake:
-                self.result.retake = False
-                if answer.status != "ok":  # The grinder no longer has the job.
+                # Handed out again, the job never got a result; refused, the grinder no longer
+                # has it (see delivers).
+                self.result.retake = self.result.unanswered = False
+                if answer.status != "ok":
                     self.result, self.poll_now = None, True
             else:
                 self.job_taken = answer.status == "ok"
@@ -664,7 +696,6 @@ class Gbs:
             application=0,
         )
         answer: Reply | None
-        delivered = request == "brew_done" and result is not None and result.report.success
         try:
             async with self.http.post(
                 f"https://{setup.host}:{self.port}{PATHS[request]}",
@@ -685,12 +716,14 @@ class Gbs:
             if push.failures == 0:
                 log(f"Mahlkönig: {request} to {setup.host} failed ({clip(error)})")
             answer = None
-        was = push.link
+        was, delivered = push.link, push.delivers(request, answer)
         push.reply(request, answer, now, self.wall())
         if push.link != was and push.link in {"ok", "unpaired"}:
             log(f"Mahlkönig: the grinder link is {push.link}")
-        if delivered and answer is not None and answer.status == "ok" and result is not None:
+        if delivered and result is not None:
             self.delivered = result.shot
+            if request == "brew_accept":
+                log("Mahlkönig: the shot reached the grinder on a try whose reply was lost")
         pending = self.pending
         if (
             request == "brew_jobs"

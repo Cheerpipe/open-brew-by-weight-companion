@@ -906,7 +906,9 @@ so the link keeps its 120 s pings.
   grinder does not answer; 403 for 60 s means its pairing was removed; any
   other `ClientError*` status is a refusal, never a failure (a refused take
   drops the job); another certificate stops everything until the controller
-  re-trusts it.
+  re-trusts it. A result whose reply was lost may have reached the grinder:
+  when the retake that follows is refused, it counts as delivered, as in the
+  firmware.
 - **Shots** come from the archive right after each shot. A grind is matched to
   the first new shot that started after it, by the controller's clock (with a
   3 s allowance between the two clocks) or, without one, by the `hold` frame
