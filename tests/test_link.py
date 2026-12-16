@@ -72,6 +72,7 @@ class Upstream:
         self.configured: list[tuple[str | None, str, bool]] = []
         self.last_command, self.command_status = 0, 200
         self.confirm: dict[str, object] | None = None
+        self.machine_refusals: dict[int, str] = {}
         self.during_read: Callable[[], None] | None = None
 
     def configure(self, account: Account | None, conn: str, observe: bool) -> None:
@@ -115,6 +116,13 @@ class Upstream:
 
     def stop(self) -> None:
         pass
+
+    def refusals(self) -> dict[int, str]:
+        refused, self.machine_refusals = self.machine_refusals, {}
+        return refused
+
+    def forget_commands(self) -> None:
+        self.machine_refusals.clear()
 
     def erase(self) -> None:
         self.account, self.signed, self.sub, self.up = None, False, False, False
@@ -620,6 +628,22 @@ async def scenario(monkeypatch: pytest.MonkeyPatch, lines: Lines) -> None:
             assert (await session.next("res"))["r"] == "accepted"
             await session.quiet(0.6)
             assert upstream.reads == reads + 1, "a confirming push needs no read"
+            # The machine refuses a command the cloud accepted: told after `accepted`, also when
+            # the push came before the cloud's own answer, and once a shot is over.
+            upstream.confirm, upstream.machine_refusals = None, {20: "Failed MachineBusy"}
+            await session.send({"t": "cmd", "id": 20, "op": "standby"})
+            assert (await session.next("res"))["r"] == "accepted"
+            res = await session.next("res")
+            assert (res["id"], res["r"], res["err"]) == (20, "failed", "Failed MachineBusy")
+            assert "http" not in res
+            assert (await session.next("st"))["k"] == "read"  # Unconfirmed: the usual read.
+            await session.send({"t": "hold", "on": False, "sync": True})
+            await eventually(lambda: companion.sync_hold is True)
+            upstream.machine_refusals = {20: "Timeout"}
+            upstream.events.pushed({"commands": []}, 20)
+            await session.quiet(0.2)
+            await session.send({"t": "hold", "on": False, "sync": False})
+            assert (await session.next("res"))["err"] == "Timeout"
             upstream.confirm, upstream.command_status = None, 503
             await session.send({"t": "cmd", "id": 9, "op": "on"})
             res = await session.next("res")
@@ -645,6 +669,7 @@ async def scenario(monkeypatch: pytest.MonkeyPatch, lines: Lines) -> None:
             assert [c[:3] for c in upstream.commands] == [
                 (7, "temp", 935),
                 (8, "standby", None),
+                (20, "standby", None),
                 (9, "on", None),
                 (13, "steam", 0),
                 (14, "steamlevel", 2),

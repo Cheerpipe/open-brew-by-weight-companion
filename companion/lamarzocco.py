@@ -49,6 +49,7 @@ RETRY_S = (
     60,
 )  # An immediate first retry, then the controller's delays and cooldown.
 POLICY_PENDING = "USER_MUST_ACCEPT_POLICY"  # The 403 code while the latest terms are not accepted.
+COMMANDS_KEPT = 8  # Accepted and refused commands remembered to match one with the other.
 COMMANDS = {
     "temp": "CoffeeMachineSettingCoffeeBoilerTargetTemperature",
     "steam": "CoffeeMachineSettingSteamBoilerEnabled",
@@ -94,6 +95,21 @@ def _policy_pending(status: int, text: str) -> bool:
     except ValueError:
         return False
     return isinstance(body, dict) and body.get("code") == POLICY_PENDING
+
+
+def _command_id(text: str) -> str | None:
+    """La Marzocco's id of the command it just accepted: `[{"id": "…", "status": "Pending"}]`."""
+    try:
+        answer = json.loads(text)
+    except ValueError:
+        return None
+    first = answer[0] if isinstance(answer, list) and answer else None
+    cloud_id = first.get("id") if isinstance(first, dict) else None
+    return cloud_id if isinstance(cloud_id, str) else None
+
+
+def _latest[T](entries: dict[str, T]) -> dict[str, T]:
+    return dict(list(entries.items())[-COMMANDS_KEPT:])
 
 
 def _uuid(raw: bytes) -> str:
@@ -218,6 +234,10 @@ class LaMarzocco:
         self.last_message_at = 0.0
         self.refused = self.policy = False
         self.last_command = 0
+        # By La Marzocco's own id: the latest commands it accepted (the controller's id) and the
+        # latest the machine refused (why). A push may name a refusal before the command's answer.
+        self.accepted: dict[str, int] = {}
+        self.turned_down: dict[str, str] = {}
         self.tasks: set[asyncio.Task[None]] = set()
         self.renewal: asyncio.Task[None] | None = None
         self.probe: asyncio.Task[None] | None = None
@@ -554,7 +574,21 @@ class LaMarzocco:
             self._answered_refusal(status, text)
         elif status == 200:
             self._refused(False)
+        if 200 <= status < 300 and (cloud_id := _command_id(text)):
+            self.accepted = _latest({**self.accepted, cloud_id: command_id})
         return status
+
+    def refusals(self) -> dict[int, str]:
+        """Accepted commands the machine has refused since the last call: controller id → why."""
+        return {
+            self.accepted.pop(cloud_id): why
+            for cloud_id, why in self.turned_down.items()
+            if cloud_id in self.accepted
+        }
+
+    def forget_commands(self) -> None:
+        """A new controller session may number its commands from 1 again."""
+        self.accepted.clear()
 
     # --- Observation ---------------------------------------------------------
     async def _poll(self) -> None:
@@ -684,7 +718,9 @@ class LaMarzocco:
             and headers.get("subscription") == subscription
         ):
             self.last_message_at = time.monotonic()
-            self.events.pushed(dashboard.parse(body), self.last_command)
+            data = dashboard.parse(body)
+            self.turned_down = _latest({**self.turned_down, **dashboard.refusals(data)})
+            self.events.pushed(data, self.last_command)
         else:
             raise TransportError(f"unexpected STOMP {command}")
 

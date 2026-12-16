@@ -152,6 +152,8 @@ class LaMarzoccoClient(Protocol):
     def rejected_for(self, account: Account, /) -> bool: ...
     async def read(self) -> tuple[int, dict[str, object] | None, int]: ...
     async def command(self, command_id: int, op: str, value: int | None, /) -> int: ...
+    def refusals(self) -> dict[int, str]: ...
+    def forget_commands(self) -> None: ...
 
 
 class Companion:
@@ -471,6 +473,7 @@ class Companion:
         self.log_subscribed = self.log_identified = self.configured = False
         self.sync_due, self.sync_hold = {}, None
         self.gbs.session()
+        self.lm.forget_commands()
         self.unknown_frames = 0
         self.unknown_kinds.clear()
         self.heard_at = 0.0
@@ -1054,6 +1057,7 @@ class Companion:
                 self.confirm_timer.cancel()
                 self.confirm_timer = None
         self._forward("push", data, ac)
+        self._report_refusals()
 
     def polled(self, data: dict[str, object], ac: int, first: bool) -> None:
         if first and self._forward("full", data, ac):
@@ -1170,6 +1174,14 @@ class Companion:
                 if accepted
                 else {"t": "res", "id": command_id, "r": "failed", "http": status}
             )
+            self._report_refusals()
+
+    def _report_refusals(self) -> None:
+        """A second `res`, after `accepted`, for each command the machine then refused."""
+        for command_id, why in self.lm.refusals().items():
+            log(f"command {command_id}: the machine refused it ({why})")
+            frame: Frame = {"t": "res", "id": command_id, "r": "failed", "err": why}
+            self.post_sync(frame, f"res{command_id}")
 
     def _unconfirmed(self) -> None:
         """No push showed the command's outcome in time: read the machine once instead."""

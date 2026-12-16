@@ -261,6 +261,21 @@ def test_dashboard_filter() -> None:
     assert dashboard.confirms(pushes["standby"], "standby", None)
     assert not dashboard.confirms(pushes["standby"], "on", None)
     assert not dashboard.confirms(pushes["commandsOnly"], "on", None)
+    assert dashboard.refusals(
+        {
+            "commands": [
+                {"id": "a", "status": "Failed", "errorCode": "Busy"},
+                {"id": "b", "status": "Timeout", "errorCode": None},
+                {"id": "c", "status": "Error", "errorCode": "é" * 40},
+                {"id": "d", "status": "Success", "errorCode": None},
+                {"id": "e", "status": "InProgress"},
+                {"id": 7, "status": "Failed"},
+                {"status": "Failed"},
+                "f",
+            ]
+        }
+    ) == {"a": "Failed Busy", "b": "Timeout", "c": "Error " + "é" * 20}
+    assert dashboard.refusals({"commands": "Failed"}) == dashboard.refusals({}) == {}
     steam_off = {"widgets": [{"code": "CMSteamBoilerLevel", "output": {"enabled": False}}]}
     assert dashboard.confirms(steam_off, "steam", 0)
     assert not dashboard.confirms(steam_off, "steam", 1)

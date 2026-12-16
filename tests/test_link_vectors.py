@@ -86,6 +86,12 @@ class Upstream:
     async def command(self, *_: object) -> int:
         raise AssertionError("no La Marzocco here")
 
+    def refusals(self) -> dict[int, str]:
+        return {}
+
+    def forget_commands(self) -> None:
+        pass
+
 
 class Controller:
     """Answers each request with its case's frames, parsed from their exact text, `q` left out.

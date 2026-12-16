@@ -27,6 +27,7 @@ WIDGETS = {
     "CMSteamBoilerTemperature": ("status", "enabled", "readyStartTime"),
     "CMBackFlush": ("status",),  # Only from pushes, as the direct decoder enforces.
 }
+REFUSED = ("Failed", "Error", "Timeout")  # How a push ends a command the machine did not do.
 CONSUMED = {"connected", "widgets", "removedWidgets", "code", "output"}.union(*WIDGETS.values())
 
 
@@ -88,6 +89,24 @@ def reduce(dashboard: Mapping[str, object], push: bool) -> Reduced | None:
     if removed:
         reduced["removedWidgets"] = removed
     return reduced or None
+
+
+def refusals(push: Mapping[str, object]) -> dict[str, str]:
+    """The commands a push lists as refused by the machine: La Marzocco's id → why.
+
+    The cloud accepts a command before the machine has seen it; the push says what became of it.
+    The reason fits the controller's 47 bytes.
+    """
+    listed = push.get("commands")
+    refused: dict[str, str] = {}
+    for command in listed if isinstance(listed, list) else ():
+        if not isinstance(command, dict) or command.get("status") not in REFUSED:
+            continue
+        cloud_id, code = command.get("id"), command.get("errorCode")
+        if isinstance(cloud_id, str):
+            why = f"{command['status']} {code}" if isinstance(code, str) else command["status"]
+            refused[cloud_id] = why.encode()[:47].decode(errors="ignore")
+    return refused
 
 
 def confirms(dashboard: Mapping[str, object], op: str, value: int | None) -> bool:

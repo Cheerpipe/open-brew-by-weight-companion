@@ -65,6 +65,12 @@ class Idle:
     async def command(self, _command_id: int, _op: str, _value: int | None) -> int:
         return 0
 
+    def refusals(self) -> dict[int, str]:
+        return {}
+
+    def forget_commands(self) -> None:
+        pass
+
 
 async def eventually(predicate: Callable[[], bool], within: float = 3) -> None:
     for _ in range(int(within / 0.02)):

@@ -81,6 +81,7 @@ class Cloud:
         self.subscription = ""
         self.subscribed = asyncio.Event()
         self.command_status = 200
+        self.command_answer: object = {}
         self.refuse_dashboard = 0
         # The JSON body of a refused dashboard or command, when one is sent.
         self.refusal: dict[str, object] | None = None
@@ -163,7 +164,7 @@ class Cloud:
         self.commands.append(
             (request.match_info["name"], await request.text(), request.content_type)
         )
-        body = {} if self.refusal is None else self.refusal
+        body = self.command_answer if self.refusal is None else self.refusal
         return web.json_response(body, status=self.command_status)
 
     async def ws(self, request: web.Request) -> web.WebSocketResponse:
@@ -355,9 +356,41 @@ async def scenario(monkeypatch: pytest.MonkeyPatch, lines: Lines) -> None:
             )
             assert events.log[-1] == ("pushed", D["pushes"]["temperature"], 11)
             assert (await lm.read())[2] == 11
+
+            # A command the cloud accepts and the machine then refuses, whichever comes first.
+            def refusal(cloud_id: str) -> dict[str, object]:
+                return {"commands": [{"id": cloud_id, "status": "Failed", "errorCode": "Busy"}]}
+
+            async def heard(body: dict[str, object]) -> None:
+                await cloud.push(body)
+                await events.wait(lambda: events.log[-1] == ("pushed", body, lm.last_command))
+
+            cloud.command_answer = [{"id": "c-1", "status": "Pending", "errorCode": None}]
+            assert await lm.command(12, "standby") == 200
+            await heard({"commands": [{"id": "c-1", "status": "InProgress", "errorCode": None}]})
+            assert lm.refusals() == {}
+            await heard(refusal("c-1"))
+            assert lm.refusals() == {12: "Failed Busy"}
+            assert lm.refusals() == {}, "each refusal is told once"
+            await heard(refusal("c-2"))
+            assert lm.refusals() == {}, "another app's command is not the controller's"
+            cloud.command_answer = [{"id": "c-2"}]
+            assert await lm.command(13, "on") == 200
+            assert lm.refusals() == {13: "Failed Busy"}
+            cloud.command_answer = [{"id": "c-3"}]
+            assert await lm.command(14, "on") == 200
+            lm.forget_commands()
+            await heard(refusal("c-3"))
+            assert lm.refusals() == {}, "a new controller session starts its ids again"
+            for answer in ([], [7], [{"id": 7}], {"id": "c-4"}):
+                cloud.command_answer = answer
+                assert await lm.command(15, "on") == 200
+            await heard(refusal("c-4"))
+            assert lm.refusals() == {}, "an answer without an id is never matched"
+
             cloud.command_status = 409
-            assert await lm.command(12, "temp", 1001) == 409
-            assert lm.last_command == 12
+            assert await lm.command(16, "temp", 1001) == 409
+            assert lm.last_command == 16
 
             # WebSocket pings keep it alive; a missing pong ends the subscription, then it
             # resubscribes.

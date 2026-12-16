@@ -475,6 +475,12 @@ class Upstream:
     async def command(self, *_: object) -> int:
         raise AssertionError("no La Marzocco here")
 
+    def refusals(self) -> dict[int, str]:
+        return {}
+
+    def forget_commands(self) -> None:
+        pass
+
 
 def with_service(
     monkeypatch: pytest.MonkeyPatch,

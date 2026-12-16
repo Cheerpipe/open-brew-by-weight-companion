@@ -171,6 +171,12 @@ class Upstream:
     async def command(self, *_: object) -> int:
         raise AssertionError("no La Marzocco in these tests")
 
+    def refusals(self) -> dict[int, str]:
+        return {}
+
+    def forget_commands(self) -> None:
+        pass
+
 
 class Controller:
     """The controller's two record stores and its answers to the archive's requests."""

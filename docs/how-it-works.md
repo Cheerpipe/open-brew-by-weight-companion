@@ -403,6 +403,10 @@ while the controller has set the route to the companion:
   orders them by when it receives them.
 - Commands answer `accepted` or `failed` with La Marzocco's HTTP status (0
   when it could not be reached).
+- La Marzocco accepts a command before the machine has seen it. When a later
+  push says the machine refused it, a second answer, `failed` with the reason,
+  follows `accepted`, after the shot if one is running. The controller decides
+  what to do: it sends the command once more.
 - When the controller erases the account (switch off, or the account
   disconnected), the service deletes the account but keeps its
   installation key, so turning La Marzocco on again adds no installation to

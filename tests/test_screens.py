@@ -107,6 +107,12 @@ class Idle:
     async def command(self, _command_id: int, _op: str, _value: int | None) -> int:
         return 0
 
+    def refusals(self) -> dict[int, str]:
+        return {}
+
+    def forget_commands(self) -> None:
+        pass
+
 
 async def eventually(predicate: Callable[[], object]) -> None:
     """Wait until `predicate` holds, at most EVENTUALLY_S (or what the caller's own timeout
