@@ -945,7 +945,10 @@ event or wording needs no change here. The frames are in the firmware's
   `*.push.apple.com`, `*.push.services.mozilla.com` and `*.notify.windows.com`, checked when
   subscribing and when sending, with TLS verified and redirects not followed. 404 and 410
   remove the subscription; 400, 401, 403 and 413 are reported and not retried; 429, 5xx and
-  network failures retry after 5, 30 and 120 s, honoring `Retry-After`, within the event's TTL.
+  network failures retry after 5, 30 and 120 s, honoring `Retry-After`. While the push service
+  can't be reached at all, as in an internet outage, it keeps trying every 5 minutes. No retry
+  goes past the event's TTL, and the push service gets only what is left of it. A restart of
+  the companion drops what is still waiting.
 - **Routes.** Under `/__companion/push/`, HTTPS only (nginx refuses them in clear), JSON
   only. `status` and `test` need a browser the controller would let open the Web UI. A new
   device's `subscribe` needs that answer now; a known device refreshes with the controller

@@ -6,7 +6,9 @@ Offline, inside the image: every send is a fake. Nothing here knows what an even
 import asyncio
 import json
 import tempfile
+import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import aiohttp
@@ -304,6 +306,47 @@ def test_a_failure_past_every_retry_or_the_ttl_gives_up(monkeypatch: pytest.Monk
         await h.settle()
         assert len(h.sends) == 1, "a retry past the event's life is not made"
         assert h.push.counters["failed"] == 2
+
+    with_harness(work)
+
+
+@pytest.mark.parametrize(("back_after_s", "delivered"), [(40 * 60, True), (5 * 3600, False)])
+def test_an_outage_is_retried_until_the_event_expires(
+    monkeypatch: pytest.MonkeyPatch, back_after_s: int, delivered: bool
+) -> None:
+    sleep = asyncio.sleep
+    clock = [0.0]
+
+    async def fake_sleep(delay: float) -> None:
+        clock[0] += delay
+        await sleep(0)
+
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+    monkeypatch.setattr(push, "time", SimpleNamespace(time=time.time, monotonic=lambda: clock[0]))
+
+    async def work(h: Harness) -> None:
+        _, parsed = fresh_subscription()
+        await h.push.subscribe(parsed, ["t"], "A")
+
+        async def post(
+            endpoint: str, headers: dict[str, str], body: bytes
+        ) -> tuple[int, str, float]:
+            h.sends.append((endpoint, headers, body))
+            up = clock[0] >= back_after_s
+            return (201, "", 0.0) if up else (0, "ClientConnectorError", 0.0)
+
+        h.push.post = post
+        h.push.on_event({"topic": "t", "key": "1", "ttl": 4 * 3600, "d": {}})
+        await h.settle()
+        assert h.push.counters["accepted"] == int(delivered)
+        assert h.push.counters["failed"] == int(not delivered)
+        assert h.push.pending == 0
+        assert clock[0] < min(back_after_s + push.OUTAGE_RETRY_S, 4 * 3600)
+        ttls = [int(headers["TTL"]) for _, headers, _ in h.sends]
+        assert ttls == sorted(ttls, reverse=True)
+        assert ttls[0] == 4 * 3600
+        assert ttls[-1] == 4 * 3600 - clock[0], "the push service keeps it for what is left"
+        assert len(h.push.activity) <= 6, "an outage does not fill the activity"
 
     with_harness(work)
 

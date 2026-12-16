@@ -9,7 +9,9 @@ account with any push service. An endpoint is a capability: it is stored 0600 an
 import asyncio
 import base64
 import hashlib
+import itertools
 import json
+import math
 import os
 import time
 from typing import TYPE_CHECKING, TypedDict, cast
@@ -49,6 +51,7 @@ ACTIVITY_LENGTH = 50
 RECORD_BYTES = 4096
 TIMEOUT_S = 15
 RETRY_S = (5, 30, 120)
+OUTAGE_RETRY_S = 300  # Then, while the push service cannot be reached at all.
 JWT_LIFE_S = 12 * 3600
 JWT_REUSE_S = 3600  # Apple asks for no more than one new token an hour.
 TEST_INTERVAL_S = 2.0
@@ -401,16 +404,18 @@ class Push:
     async def _deliver(
         self, ident: str, topic: str, key: str, message: bytes, ttl: int, delay: int
     ) -> None:
-        """One message to one device, retried within its TTL. Nothing here reaches the link."""
+        """One message to one device, retried within its TTL: a few times after a refusal, until
+        the TTL ends while there is no connection. Nothing here reaches the link."""
         try:
             await asyncio.sleep(delay)
             started = time.monotonic()
-            for attempt in (*RETRY_S, None):
+            for attempt in itertools.count():
                 device = self.saved["subscriptions"].get(ident)
                 if device is None:
                     return
                 self.counters["sent"] += 1
-                status, detail, wait = await self._send(device, message, ttl)
+                left = ttl - (time.monotonic() - started)
+                status, detail, wait = await self._send(device, message, max(1, math.ceil(left)))
                 self._answer(ident, key, status)
                 if 200 <= status < 300:
                     self.counters["accepted"] += 1
@@ -424,22 +429,25 @@ class Push:
                     return
                 reason = f"{status} {detail}" if detail else str(status)
                 device["lastError"] = self.last_error = reason
-                log(f"push: {key} to {ident} failed: {reason}")
-                pause = max(attempt or 0, wait)
+                early = attempt < len(RETRY_S)
+                pause = max(RETRY_S[attempt] if early else OUTAGE_RETRY_S, wait)
                 give_up = (
                     status in KEY_PROBLEM
                     or status in OUR_BUG
-                    or attempt is None
+                    or not (early or status == 0)
                     or time.monotonic() - started + pause >= ttl
                 )
-                await self._note(
-                    "failed" if give_up else "retry",
-                    device=ident,
-                    topic=topic,
-                    key=key,
-                    status=status,
-                    detail=detail,
-                )
+                # A long outage must not push everything else out of the activity.
+                if give_up or attempt <= len(RETRY_S):
+                    log(f"push: {key} to {ident} failed: {reason}")
+                    await self._note(
+                        "failed" if give_up else "retry",
+                        device=ident,
+                        topic=topic,
+                        key=key,
+                        status=status,
+                        detail=detail,
+                    )
                 if give_up:
                     self.counters["failed"] += 1
                     await self._save()
