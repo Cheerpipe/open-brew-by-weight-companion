@@ -234,6 +234,10 @@ account to the companion, encrypted with a key only the two of them know.
 - When the companion stops, restarts or loses the network, the controller
   goes back to its own connection by itself, waiting until a shot with a
   scale has ended.
+- When La Marzocco's cloud or your internet is down, the companion can't reach
+  the machine either. A controller whose firmware supports it then talks to the
+  machine over Bluetooth, with nothing to set up here, and returns to the
+  companion when the cloud is back.
 - Turning the switch off, or disconnecting the account in the Web UI, makes
   the companion erase the account. It keeps its installation key, so
   turning the switch on again adds no new installation to your account; the

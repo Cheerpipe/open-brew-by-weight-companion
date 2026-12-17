@@ -375,6 +375,12 @@ five minutes whichever route the controller uses, so a refusal that clears
 elsewhere is noticed and the controller can route through the companion
 again without a restart.
 
+The companion takes no part in the controller's Bluetooth connection to the
+machine, which stands in for the cloud during an outage. The route the
+controller sends only says whether it uses the companion, so `direct` covers
+both its own cloud connection and Bluetooth, and the page says only that the
+controller is not using this connection.
+
 It runs while it holds the account, the controller's La Marzocco switch is
 on and **Show power state** is on, whether the controller uses it or not.
 With **Show power state** off the controller keeps La Marzocco on its own
