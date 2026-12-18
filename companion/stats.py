@@ -42,13 +42,18 @@ MISSING = None
 # Looked up with a row's verdict, which may be missing (None).
 VERDICTS: dict[str | None, int] = {"on_recipe": 0, "fast": 1, "slow": 2}
 BBW_STOPS = frozenset({"normal_target", "extended_max_weight", "slow_min_weight"})
-# statsGuardStop: 1 the fast-shot guard extended the shot, 2 the slow-shot guard shortened it.
+# statsGuardStop: 1 the fast-shot guard extended the shot, 2 the slow-shot guard shortened it,
+# 3 a time limit (Max shot time or the hard cap) ended it.
 GUARD_STOPS = {
     "extended_max_weight": 1,
     "extended_min_time": 1,
     "slow_max_time": 2,
     "slow_min_weight": 2,
+    "wall_limit": 3,
+    "hard_limit": 3,
 }
+# The verdict's dead band past the window, in tenths of a second.
+VERDICT_DEAD_BAND = 5
 # Every row field the header reads (Record below), so callers can leave the rest, the curve above
 # all.
 FIELDS = (
@@ -202,6 +207,9 @@ class Record:
         "result",
         "scale",
         "slow",
+        "stats_arrival",
+        "stats_result",
+        "time_limit",
         "wall",
     )
 
@@ -222,6 +230,16 @@ class Record:
         self.result = VERDICTS.get(row.get("verdict"), 3) if timed else 3
         self.auto, self.bbw_stop = row.get("shotType") == "auto", row.get("stopDetail") in BBW_STOPS
         self.guard = GUARD_STOPS.get(str(row.get("stopDetail")), 0)
+        # statsTimeLimit, statsResult and statsArrivalDs: an automatic shot a time limit ended
+        # before its target is Slow at its duration on the timing charts once it ran past its
+        # window's slow edge, and has no verdict before it.
+        self.time_limit = self.auto and self.goal > 0 and self.guard == 3
+        self.stats_result = (
+            (2 if self.duration > self.slow + VERDICT_DEAD_BAND else 3)
+            if self.time_limit
+            else self.result
+        )
+        self.stats_arrival = self.duration if self.time_limit else self.arrival
         self.preset, self.preset_name = row.get("presetId") or 0, row.get("presetName") or ""
         self.scale = row.get("scaleName") or ""
         self.wall, self.local = bool(row.get("hasWallTime")), row.get("endedAtLocalSec") or 0
@@ -329,12 +347,12 @@ def density(shots: Sequence[Record]) -> Density:
     for shot in shots:
         shared = shared and shot.fast == shots[0].fast and shot.slow == shots[0].slow
         width = f32(width + f32(f32(shot.slow - shot.fast) / 10))
-        counts[shot.result] += 1
+        counts[shot.stats_result] += 1
     a = f32(shots[0].fast / 10) if shared else 0.0
     b = f32(shots[0].slow / 10) if shared else f32(round_away(f32(width / f32(len(shots)))))
     low, high, mapped = f32(a - 5), f32(b + 5), list[float]()
     for shot in shots:
-        t, f, s = f32(known(shot.arrival) / 10), f32(shot.fast / 10), f32(shot.slow / 10)
+        t, f, s = f32(known(shot.stats_arrival) / 10), f32(shot.fast / 10), f32(shot.slow / 10)
         if t < f:
             x = f32(f32(a + t) - f)
         elif t > s:
@@ -389,7 +407,7 @@ def header(
         if not record.eligible():
             continue
         found += 1
-        if record.result > 2:
+        if record.stats_result > 2:
             continue
         timed.append(record)
         own += bool(active) and record.preset == active
@@ -400,7 +418,7 @@ def header(
         else bool(own) or None,
     ]
     cons: Consistency = {
-        "t": [record.arrival for record in reversed(timed)],
+        "t": [record.stats_arrival for record in reversed(timed)],
         "p": shared([record.preset for record in reversed(timed)]),
     }
     if any(record.guard for record in timed):
@@ -409,8 +427,8 @@ def header(
     if timed:
         cons["f"] = shared([record.fast for record in reversed(timed)])
         cons["s"] = shared([record.slow for record in reversed(timed)])
-    if any(record.result for record in timed):
-        cons["v"] = [record.result for record in reversed(timed)]
+    if any(record.stats_result for record in timed):
+        cons["v"] = [record.stats_result for record in reversed(timed)]
     if any(record.number for record in timed):
         cons["n"] = [record.number for record in reversed(timed)]
     presets: list[list[int | str]] = []
@@ -438,8 +456,8 @@ def header(
         "facets": {"presets": presets, "scales": scales},
         "preset": active,
     }
-    # The newest `window` weight cuts of the chosen preset, or of every preset
-    # with All, with a settled yield, oldest first, each against its own target.
+    # The newest `window` weight cuts and time-limit stops of the chosen preset, or of every
+    # preset with All, with a settled yield, oldest first, each against its own target.
     cuts = [
         record
         for record in scoped
@@ -447,7 +465,7 @@ def header(
         and record.eligible()
         and record.auto
         and record.goal > 0
-        and record.bbw_stop
+        and (record.bbw_stop or record.time_limit)
     ][:window][::-1]
     if cuts:
         cut: Cut = {
