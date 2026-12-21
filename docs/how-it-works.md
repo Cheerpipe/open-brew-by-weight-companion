@@ -865,6 +865,16 @@ mux serves Shots and History from (`companion/mux.py`, `companion/pages.py`).
   lines. A change to the copy (a catch-up that moved an epoch, a rating or
   deletion of an archive-only record) or a new active preset sends every
   open page again.
+- **Only what changed.** A page sent again (`snapshot` false: the copy
+  changed, or the screen chose another window or preset) carries a row the
+  screen holds unchanged as its bare `id`, as the controller's own standing
+  pages do. The mux keeps, per screen, the ids and a hash of each row of the
+  last standing page it sent; a row only the companion keeps always goes
+  whole, since its id may repeat across histories. A subscribe, a resync, an
+  unsubscribe and a fallback to the controller forget that page, so the next
+  one is a snapshot with whole rows; scrolls and exports are always whole and
+  change nothing of it. A screen that cannot resolve an id asks for a resync,
+  which the replica answers every time.
 - **Waiting and falling back.** A page whose store is not current waits for
   its catch-up; when it cannot finish within 3 seconds (the link is down or
   the controller does not answer), that page comes whole from the controller
