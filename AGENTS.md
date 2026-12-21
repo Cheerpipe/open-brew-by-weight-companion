@@ -57,11 +57,35 @@ Write the answer and stop.
 - Give each sentence one idea. If it needs a semicolon, a parenthesis or a
   second colon, split it or cut it.
 - Talk to the reader as "you", with active verbs and contractions.
-- Use the words people use at the machine: "shot" and not "cycle", "the
-  paddle" and not "the physical activator". Give each thing one name and keep
-  it everywhere.
+- State a consequence outright, right where it matters: "Your next shot will
+  be blocked."
 - Avoid stock patterns such as "On: … Off: …", and fillers such as "on its
   own", "simply" and "at any time".
+
+### Use one word for each thing
+
+Two words for one thing make the reader wonder whether they are two things.
+Pick the most specific word that is true. If a sentence covers both shots and
+rinses, name both.
+
+| Word | Use it for | Don't use |
+| --- | --- | --- |
+| shot | One espresso, from start to finish. You start, stop or pull a shot. | cycle, extraction, a brew, action |
+| brew | Making coffee in general, as in "brew manually", and fixed names such as Brew by weight or the machine's brew button. | "brew" for a single shot |
+| rinse | A short run of water without coffee. | flush |
+| backflush | A rinse with the blind basket. | cleaning |
+| cleaning | The guided cleaning with cleaner, start to finish. | cycle |
+| activation | Any time the machine runs or someone tries to run it. Only in History, where shots, rinses and the rest share one list. | "activation" when you mean a shot |
+| start, stop | Shots, rinses and cleanings. | activate, abort |
+| turn on, turn off | The machine, the scale and settings. | enable, disable |
+| blocked | A shot or rinse that isn't allowed to start. One already running is stopped. | rejected, aborted |
+| paddle, brew button | The part of the machine people move or press. | activator, switch |
+| machine | The espresso machine. | device |
+| controller | The Open Brew by Weight unit inside the machine. | device, firmware, board |
+| device | The phone, tablet or computer showing the UI. | client |
+| preset, recipe | A preset is what you save and choose. Its recipe is the dose, the yield and the time. | one for the other |
+| yield | The coffee in the cup, in grams. The target yield is what you aim for. | weight, goal |
+| delete, clear, forget | Delete one record, clear a whole list, forget a scale, a network or a companion. | erase, remove |
 
 ### Revise before you finish
 
@@ -78,6 +102,7 @@ Write the answer and stop.
 | --- | --- | --- |
 | Not paired yet. The Web UI opens here once this companion is paired with the controller, which protects your password and sign-in on your network. | Pair the companion with your controller to open the Web UI here. | The screen shows the state, and the reason doesn't help anyone pair. |
 | Connected, but La Marzocco asks the account to accept its latest terms; accept them in the La Marzocco app or on the controller | La Marzocco has new terms. Accept them in its app to continue. | The problem and the next step, one sentence each. |
+| No scale connected. Your next start is blocked once with a warning; start again to brew manually. | No scale connected. Your next shot will be blocked. Start it again to brew manually. | "Start" isn't a thing people know. The consequence gets its own sentence. |
 | Master switch that enables or disables Bluetooth connections to scales. When disabled, scale discovery stops and any connected scale disconnects. | Turn this off to brew without a scale. Shots won't stop by weight. | It describes the coffee, not the radio. |
 | Shot history could not be cleared. Check Diagnostic → NVS for capacity and the last storage error. | Couldn't clear your shots. Try again, and check Diagnostic if it keeps failing. | It starts with something the reader can do. |
 
