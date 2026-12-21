@@ -514,6 +514,15 @@ To build only the image, without starting it:
 docker build -t openbrewbyweight-companion:local .
 ```
 
+## Credits
+
+Thanks to **[Skamba](https://github.com/Skamba)**, author of
+[gbs-anywhere](https://github.com/Skamba/gbs-anywhere), and
+**[zpmdd](https://github.com/zpmdd)**, author of
+[gbs-anywhere-esp32](https://github.com/zpmdd/gbs-anywhere-esp32). Thank you for
+the knowledge and the research on Mahlkönig Grind-by-Sync that you made public.
+No code was copied from either project.
+
 ## License
 
 [GNU Affero General Public License v3.0](LICENSE), like Open Brew by Weight.
