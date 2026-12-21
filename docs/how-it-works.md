@@ -543,8 +543,8 @@ every op itself:
   the last 25 seconds.
 
 **Commands.** Changes go to the controller one at a time, in order, beside at
-most one read and one sign-in or claim, so a slow download keeps no page from
-opening. A download whose browser takes over 10 seconds to accept a chunk is cut.
+most one read and one sign-in, claim or question whether a browser is signed in,
+so a slow download keeps no page from opening. A download whose browser takes over 10 seconds to accept a chunk is cut.
 After a `202` the next change waits until Home's
 `lastCommand` shows that request settled, or 4 seconds, about as long as the
 Web UI waits for it: `lastCommand` holds one request, so another screen's change
@@ -649,7 +649,12 @@ single disk thread as the secrets).
   on plain HTTP with `403 HTTPS_REQUIRED`) and only for a browser the
   controller lets open the Web UI: the companion asks `GET /api/v1/auth`
   through the relay with the browser's `X-WebUI-Session`, at most every five
-  minutes per session, and answers `401 AUTH_REQUIRED` otherwise. Accepted
+  minutes per session, and answers `401 AUTH_REQUIRED` otherwise. Reads of one
+  session that arrive together share one question, and every question waits its
+  turn with the sign-ins ([screens and the relay](#screens-and-the-relay)), so
+  the controller gets one at a time and a slow download holds none back. A
+  question about Admin is never shared, and an answer that arrives after Forget
+  grants nothing. Accepted
   sessions are remembered (their SHA-256, for 90 days unseen), so they keep
   reading while the controller is off. Delete history (Diagnostic in the Web
   UI) needs the controller's answer at that moment

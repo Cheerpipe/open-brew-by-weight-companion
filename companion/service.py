@@ -208,6 +208,9 @@ class Companion:
         # ...and when it last refused one, so a refused page does not keep asking.
         self.log_denials: dict[str, float] = {}
         self.log_unreachable = 0.0  # When the controller last could not answer that question.
+        # That question while its answer is awaited, by the pairing and the session it is for.
+        self.asking: dict[tuple[int, str], asyncio.Task[bool]] = {}
+        self.erasures = 0  # Pairings ended: an answer from before one says nothing after it.
         self.retention = (RETENTION_DAYS_DEFAULT, RETENTION_MB_DEFAULT)
         self.archive = Archive(self)  # The shot and activation archive, in the same store.
         self.push = Push(self.store, self.key, http, self.spawn, self.post_sync)
@@ -339,6 +342,7 @@ class Companion:
         self.creds_gen = None
         self.device_name = None  # It named the pairing, not this controller.
         self.pairing.state, self.pairing.auto = "unpaired", False
+        self.erasures += 1
         self.relay.reset()
         self.archive.stop()
         self.screens.mux.unpark()
@@ -867,6 +871,8 @@ class Companion:
         accepted one is remembered on disk, so it keeps reading while the
         controller is off; a controller that did not answer is not asked again
         for LOG_UNREACHABLE_S, so a page never waits on it twice in a row.
+        Reads of one session that arrive while the controller is being asked
+        share that question, and one that leaves does not end it for the rest.
         `live` (changing the archive or the log) needs the controller's answer
         now: (signed in, Admin unlocked for this screen, login off), or None when
         it cannot give one. Without a pairing nobody may, whatever was granted before."""
@@ -880,25 +886,56 @@ class Companion:
         for answers, verdict in ((self.log_grants, True), (self.log_denials, False)):
             if not live and session in answers and now - answers[session] < LOG_ACCESS_RECHECK_S:
                 return verdict
-        answer = None
-        if live or now - self.log_unreachable >= LOG_UNREACHABLE_S:
-            answer = await self._web_ui_allows(headers)
-            if answer is None:
-                self.log_unreachable = now
-        allowed = None if answer is None else answer[0]
-        if allowed is None:
-            if live:
-                return None
+        if live:  # Never shared: it answers for the one screen that asks.
+            return await self._ask_access(headers, session, live=True)
+        key = (self.erasures, session)
+        task = self.asking.get(key)
+        if task is None:
+            task = self.asking[key] = self.spawn(self._stored_access(headers, session))
+            task.add_done_callback(lambda _: self.asking.pop(key, None))
+        return await asyncio.shield(task)
+
+    async def _stored_access(self, headers: Mapping[str, str], session: str) -> bool:
+        """Whether this session may read what is stored: the controller's answer or, without one,
+        what it said last."""
+        answer = await self._ask_access(headers, session)
+        if answer is None:
+            now = time.time()
             for known in (session, OPEN_ACCESS):
                 if known in self.log_grants:
                     # What the controller said last stands until it can answer.
                     self.log_grants[known] = now
                     return True
             return False
-        if answer is not None and answer[2]:
-            session = OPEN_ACCESS
-        elif session != OPEN_ACCESS:
+        return answer[0]
+
+    async def _ask_access(
+        self, headers: Mapping[str, str], session: str, live: bool = False
+    ) -> tuple[bool, bool, bool] | None:
+        """The controller's answer for this browser (_web_ui_allows), remembered: one question at
+        a time, in the lane of sign-ins. One a pairing's end overtook grants nothing."""
+        erasures, unreachable = self.erasures, self.log_unreachable
+        if not live and time.time() - unreachable < LOG_UNREACHABLE_S:
+            return None
+        async with self.screens.sessions:
+            now = time.time()
+            if erasures != self.erasures or self.pairing_required():
+                return False, False, False
+            # While it waited its turn, another question may have found the controller silent.
+            if not live and unreachable != self.log_unreachable:
+                return None
+            answer = await self._web_ui_allows(headers)
+        if answer is not None and not answer[2]:
             await self.forget_open_access()
+        # From here to the store's write nothing waits, so an erase finds it all and takes it.
+        if erasures != self.erasures or self.pairing_required():
+            return False, False, False
+        if answer is None:
+            self.log_unreachable = now
+            return None
+        allowed = answer[0]
+        if answer[2]:
+            session = OPEN_ACCESS
         answers, other = (
             (self.log_grants, self.log_denials) if allowed else (self.log_denials, self.log_grants)
         )
@@ -912,7 +949,7 @@ class Companion:
             await self.logs.grant(session, allowed)
         except sqlite3.Error as error:
             log(f"the log store could not keep a Web UI session's access ({error})")
-        return answer if live else allowed
+        return answer
 
     async def forget_open_access(self) -> None:
         """The login is on now: what a browser could read without it ends here."""
