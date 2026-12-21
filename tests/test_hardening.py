@@ -1269,3 +1269,196 @@ def test_a_path_cannot_write_a_log_line_of_its_own(tmp_path: Path) -> None:
             assert "\n" not in (assets.last_refused or "")
 
     asyncio.run(scenario())
+
+
+class Questions:
+    """The controller's side of `GET /api/v1/auth`: each question waits until the test lets the
+    controller answer. A session of `known` is signed in, a screen of `unlocked` has Admin."""
+
+    def __init__(self, companion: Companion, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.asked: list[tuple[str, str]] = []
+        self.known, self.unlocked = {"one", "two"}, {"a" * 16}
+        self.at_once = self.most = 0
+        self.silent = False
+        self.answers = asyncio.Event()
+        self.lanes = companion.screens
+        monkeypatch.setattr(companion.relay, "request", self.request)
+
+    async def request(self, *args: Any) -> Any:
+        _, uri, headers, _, _, screen, _ = args
+        assert uri == "/api/v1/auth"
+        assert self.lanes.sessions.locked(), "in the sign-in lane"
+        assert not self.lanes.reads.locked(), "never in the lane a download can hold"
+        session = headers.get("X-WebUI-Session", "")
+        self.asked.append((session, screen))
+        self.at_once += 1
+        self.most = max(self.most, self.at_once)
+        try:
+            await self.answers.wait()
+        finally:
+            self.at_once -= 1
+        if self.silent:
+            raise TimeoutError
+
+        class Reply:
+            status = 200
+            data = json.dumps(
+                {
+                    "loginRequired": True,
+                    "signedIn": session in self.known,
+                    "adminUnlocked": screen in self.unlocked,
+                }
+            ).encode()
+
+            def release(self) -> None:
+                pass
+
+        return Reply()
+
+
+def screen_headers(session: str, client: str = "a" * 16) -> dict[str, str]:
+    return {"X-WebUI-Session": session, "X-WebUI-Client": client}
+
+
+async def ticks() -> None:
+    await asyncio.sleep(0.05)
+
+
+def test_simultaneous_reads_share_one_question(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stored reads of one session that arrive together ask the controller once; another session
+    asks for itself, never at the same time."""
+
+    async def scenario() -> None:
+        async with Rig(tmp_path) as rig:
+            rig.companion.device_id = "device"
+            controller = Questions(rig.companion, monkeypatch)
+
+            async def read(session: str) -> int:
+                reply = await rig.client.get(
+                    "/__companion/log/boots", headers=screen_headers(session)
+                )
+                return reply.status
+
+            reads = [asyncio.create_task(read("one")) for _ in range(5)]
+            await ticks()
+            assert controller.asked == [("one", "a" * 16)]
+            controller.answers.set()
+            assert await asyncio.gather(*reads) == [200] * 5
+            assert len(controller.asked) == 1
+
+            rig.companion.log_grants.clear()
+            controller.asked.clear()
+            controller.answers.clear()
+            reads = [asyncio.create_task(read(name)) for name in ("one", "two", "nobody") * 2]
+            await ticks()
+            controller.answers.set()
+            assert await asyncio.gather(*reads) == [200, 200, 401] * 2
+            assert sorted(session for session, _ in controller.asked) == ["nobody", "one", "two"]
+            assert controller.most == 1, "one question at a time"
+            assert not rig.companion.asking, "nothing is kept of a question that ended"
+
+    asyncio.run(scenario())
+
+
+def test_an_admin_question_is_never_shared(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Whether Admin is unlocked belongs to the one screen that asks."""
+
+    async def scenario() -> None:
+        async with Rig(tmp_path) as rig:
+            controller, access = Questions(rig.companion, monkeypatch), rig.companion.ui_access
+            asked = [
+                asyncio.create_task(access(screen_headers("one"))),
+                asyncio.create_task(access(screen_headers("one"), live=True)),
+                asyncio.create_task(access(screen_headers("one", "b" * 16), live=True)),
+            ]
+            await ticks()
+            controller.answers.set()
+            assert await asyncio.gather(*asked) == [True, (True, True, False), (True, False, False)]
+            assert sorted(screen for _, screen in controller.asked) == [
+                "a" * 16,
+                "a" * 16,
+                "b" * 16,
+            ]
+            assert controller.most == 1
+
+    asyncio.run(scenario())
+
+
+def test_a_reader_that_leaves_keeps_the_question_for_the_others(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def scenario() -> None:
+        async with Rig(tmp_path) as rig:
+            controller = Questions(rig.companion, monkeypatch)
+            first, *others = [
+                asyncio.create_task(rig.companion.ui_access(screen_headers("one")))
+                for _ in range(3)
+            ]
+            await ticks()
+            first.cancel()
+            await ticks()
+            assert first.cancelled()
+            controller.answers.set()
+            assert await asyncio.gather(*others) == [True, True]
+            assert len(controller.asked) == 1
+
+    asyncio.run(scenario())
+
+
+def test_a_controller_that_does_not_answer_is_asked_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every waiting reader gets what stands without it: a remembered session reads, a new one does
+    not. A session that waited its turn does not ask again what the one before it just learned."""
+
+    async def scenario() -> None:
+        async with Rig(tmp_path) as rig:
+            companion = rig.companion
+            controller = Questions(companion, monkeypatch)
+            controller.silent = True
+            companion.log_grants[hashlib.sha256(b"one").hexdigest()] = 0
+            reads = [
+                asyncio.create_task(companion.ui_access(screen_headers(name)))
+                for name in ("one", "two") * 3
+            ]
+            await ticks()
+            controller.answers.set()
+            assert await asyncio.gather(*reads) == [True, False] * 3
+            assert [session for session, _ in controller.asked] == ["one"]
+            assert await companion.ui_access(screen_headers("two")) is False
+            assert len(controller.asked) == 1, "not asked again within LOG_UNREACHABLE_S"
+            assert await companion.ui_access(screen_headers("two"), live=True) is None
+            assert len(controller.asked) == 2, "a change always asks"
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("paired_again", [False, True])
+def test_an_answer_after_forget_grants_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, paired_again: bool
+) -> None:
+    """The controller accepted the session, but Forget ended the pairing before its answer came;
+    a pairing made since is another one."""
+
+    async def scenario() -> None:
+        async with Rig(tmp_path) as rig:
+            companion = rig.companion
+            controller = Questions(companion, monkeypatch)
+            reads = [
+                asyncio.create_task(companion.ui_access(screen_headers("one"), live=live))
+                for live in (False, False, True)
+            ]
+            await ticks()
+            await companion.erase("forgotten")
+            if paired_again:
+                companion.store.save_pairing(SECRET, "Cafe Bar")
+                companion.pairing.state = "paired"
+            controller.answers.set()
+            assert await asyncio.gather(*reads) == [False, False, (False, False, False)]
+            assert not companion.log_grants
+            assert not companion.log_denials
+            assert not await companion.logs.grants()
+
+    asyncio.run(scenario())

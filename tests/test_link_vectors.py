@@ -268,10 +268,18 @@ async def waits_for_home(
     screen.queue.clear()
     view_mux._on_home({"changes": {"presets.activeId": 2}}, "delta")
     await asyncio.sleep(0.2)
-    assert same(list(screen.queue)[1:]) == same(
-        text.replace('"snapshot":true', '"snapshot":false')
-        for text in cases["page_stats_active_2"]["frames"]
-    )
+    # The new header, and the rows the screen holds as their ids: one frame.
+    whole = [json.loads(text) for text in cases["page_stats_active_2"]["frames"]]
+    (frame,) = (json.loads(text) for text in list(screen.queue)[1:])
+    assert {**frame, "tag": 0, "seq": 0, "request": 0} == {
+        **whole[0],
+        "tag": 0,
+        "seq": 0,
+        "request": 0,
+        "snapshot": False,
+        "more": False,
+        "rows": [row[0] for part in whole for row in part["rows"]],
+    }
     assert not sent
     assert companion.archive.counters["fallbacks"] == fallbacks
     view_mux.screens.discard(screen)

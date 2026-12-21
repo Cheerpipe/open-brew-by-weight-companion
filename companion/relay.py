@@ -119,7 +119,8 @@ class Relay:
         self.link: bool | None = None
         self.key: bytes | None = None
         self.body_key: bytes | None = None
-        self.counter, self.generation = 0, 0
+        # Attempts at a relay session, and those that made one.
+        self.counter, self.generation, self.sessions = 0, 0, 0
         self.answers: set[int] = set()
         self.answers_floor = 0
         self.version = 2  # The relay version of this session's requests.
@@ -199,14 +200,19 @@ class Relay:
         except ValueError:
             return False
 
-    async def handshake(self) -> Mode:
-        """A new relay session; callers waiting at the same time share one."""
-        generation = self.generation
+    async def handshake(self, since: int | None = None) -> Mode:
+        """A new relay session; callers waiting at the same time share one. With `since`, only when
+        no session was made after that one (`sessions`), by a handshake still running included; the
+        link that asks has just been checked, so this one does not poke it."""
+        generation, made = self.generation, self.sessions
         async with self.lock:
-            if generation == self.generation:
+            if generation == self.generation if since is None else since == self.sessions:
                 self.generation += 1
                 try:
                     await self._handshake()
+                    if since is None and self.sessions != made:
+                        # The controller just proved itself again: a dead link socket is found now.
+                        self.companion.poke()
                 except ValueError:
                     self.reset(True)
                     self._note(
@@ -299,12 +305,11 @@ class Relay:
             self.counter = 0 if first is None else 1
             self.features, self.version = features, 3 if (features or 0) >= BOUND_ANSWERS else 2
             self.key, self.body_key = key, body_key
+            self.sessions += 1
             self.renew_at = float("-inf")
             self._set_mode("disabled" if reply.get("ui") is False else "ready")
             self._set_link(reply.get("link") is True)
             await companion.recognized()
-            # The controller just proved itself again: a dead link socket is found now.
-            companion.poke()
             self._note(
                 "relay ready: every screen shares the controller's Web UI"
                 if self.mode == "ready"

@@ -183,6 +183,7 @@ class Companion:
         self.held: list[Frame] = []
         self.ping_now = asyncio.Event()
         self.heard_at = 0.0  # time.monotonic() of the last controller frame.
+        self.lost_session = -1  # The relay session (`Relay.sessions`) as the last open link ended.
         self.unknown_frames = 0
         self.unknown_kinds: set[str] = set()
         self.cfg: ControllerCfg = {"lm": False, "conn": "ws", "observe": True}
@@ -207,6 +208,9 @@ class Companion:
         # ...and when it last refused one, so a refused page does not keep asking.
         self.log_denials: dict[str, float] = {}
         self.log_unreachable = 0.0  # When the controller last could not answer that question.
+        # That question while its answer is awaited, by the pairing and the session it is for.
+        self.asking: dict[tuple[int, str], asyncio.Task[bool]] = {}
+        self.erasures = 0  # Pairings ended: an answer from before one says nothing after it.
         self.retention = (RETENTION_DAYS_DEFAULT, RETENTION_MB_DEFAULT)
         self.archive = Archive(self)  # The shot and activation archive, in the same store.
         self.push = Push(self.store, self.key, http, self.spawn, self.post_sync)
@@ -277,7 +281,9 @@ class Companion:
             done(proved)
 
     def set_controller(self, target: Target | None) -> None:
-        """The controller in use, on start and on each of its mDNS announcements."""
+        """The controller in use, on start and on each of its mDNS announcements. One that has not
+        changed costs it the ping alone: with the link open and the relay ready, a session starts
+        only if none did since an earlier link was lost."""
         if target is None:
             return
         moved = self.controller is not None and target[1] != self.controller[1]
@@ -290,7 +296,9 @@ class Companion:
         else:
             self.poke()  # It announced itself: check an open link, or reopen a closed one now.
         self.pairing.start()
-        _ = self.spawn(self.relay.handshake())  # Also how a forgotten companion learns it.
+        # Without a link it is also how a forgotten companion learns it.
+        news = moved or self.ws is None or self.relay.mode != "ready"
+        _ = self.spawn(self.relay.handshake(since=None if news else self.lost_session))
 
     async def controller_request(
         self, method: str, url: str, body: Mapping[str, object] | None = None
@@ -334,6 +342,7 @@ class Companion:
         self.creds_gen = None
         self.device_name = None  # It named the pairing, not this controller.
         self.pairing.state, self.pairing.auto = "unpaired", False
+        self.erasures += 1
         self.relay.reset()
         self.archive.stop()
         self.screens.mux.unpark()
@@ -465,7 +474,7 @@ class Companion:
         return await self._session(ws, codec)
 
     async def _session(self, ws: aiohttp.ClientWebSocketResponse, codec: FrameCodec) -> str:
-        self.ws, self.outbox = ws, asyncio.Queue()
+        self.ws, self.outbox, address = ws, asyncio.Queue(), self._target()[1]
         self.link, self.link_reason = "open", ""
         self.hold, self.held, self.full_ep, self.reported = False, [], None, None
         # This session's cfg and dev re-arm the logsub; the last session's cfg says nothing about
@@ -478,6 +487,9 @@ class Companion:
         self.unknown_kinds.clear()
         self.heard_at = 0.0
         log(f"link open to {self._target()[0]}")
+        # The controller may have restarted, with another Web UI: a session from before says nothing
+        # about it. One already made (or being made) since the last link ended does.
+        _ = self.spawn(self.relay.handshake(since=self.lost_session))
         writer = self.spawn(self._writer(ws, codec, self.outbox))
         pinger = self.spawn(self._pinger())
         try:
@@ -500,6 +512,8 @@ class Companion:
             self.archive.stop()
             self.screens.mux.unpark()
             self.ws = self.outbox = None
+            if address == self._target()[1]:  # Moving to another one started its own session.
+                self.lost_session = self.relay.sessions
             self.gbs.link_down()
             self._set_route("direct")
             self.hold, self.held = False, []
@@ -858,6 +872,8 @@ class Companion:
         accepted one is remembered on disk, so it keeps reading while the
         controller is off; a controller that did not answer is not asked again
         for LOG_UNREACHABLE_S, so a page never waits on it twice in a row.
+        Reads of one session that arrive while the controller is being asked
+        share that question, and one that leaves does not end it for the rest.
         `live` (changing the archive or the log) needs the controller's answer
         now: (signed in, Admin unlocked for this screen, login off), or None when
         it cannot give one. Without a pairing nobody may, whatever was granted before."""
@@ -871,25 +887,56 @@ class Companion:
         for answers, verdict in ((self.log_grants, True), (self.log_denials, False)):
             if not live and session in answers and now - answers[session] < LOG_ACCESS_RECHECK_S:
                 return verdict
-        answer = None
-        if live or now - self.log_unreachable >= LOG_UNREACHABLE_S:
-            answer = await self._web_ui_allows(headers)
-            if answer is None:
-                self.log_unreachable = now
-        allowed = None if answer is None else answer[0]
-        if allowed is None:
-            if live:
-                return None
+        if live:  # Never shared: it answers for the one screen that asks.
+            return await self._ask_access(headers, session, live=True)
+        key = (self.erasures, session)
+        task = self.asking.get(key)
+        if task is None:
+            task = self.asking[key] = self.spawn(self._stored_access(headers, session))
+            task.add_done_callback(lambda _: self.asking.pop(key, None))
+        return await asyncio.shield(task)
+
+    async def _stored_access(self, headers: Mapping[str, str], session: str) -> bool:
+        """Whether this session may read what is stored: the controller's answer or, without one,
+        what it said last."""
+        answer = await self._ask_access(headers, session)
+        if answer is None:
+            now = time.time()
             for known in (session, OPEN_ACCESS):
                 if known in self.log_grants:
                     # What the controller said last stands until it can answer.
                     self.log_grants[known] = now
                     return True
             return False
-        if answer is not None and answer[2]:
-            session = OPEN_ACCESS
-        elif session != OPEN_ACCESS:
+        return answer[0]
+
+    async def _ask_access(
+        self, headers: Mapping[str, str], session: str, live: bool = False
+    ) -> tuple[bool, bool, bool] | None:
+        """The controller's answer for this browser (_web_ui_allows), remembered: one question at
+        a time, in the lane of sign-ins. One a pairing's end overtook grants nothing."""
+        erasures, unreachable = self.erasures, self.log_unreachable
+        if not live and time.time() - unreachable < LOG_UNREACHABLE_S:
+            return None
+        async with self.screens.sessions:
+            now = time.time()
+            if erasures != self.erasures or self.pairing_required():
+                return False, False, False
+            # While it waited its turn, another question may have found the controller silent.
+            if not live and unreachable != self.log_unreachable:
+                return None
+            answer = await self._web_ui_allows(headers)
+        if answer is not None and not answer[2]:
             await self.forget_open_access()
+        # From here to the store's write nothing waits, so an erase finds it all and takes it.
+        if erasures != self.erasures or self.pairing_required():
+            return False, False, False
+        if answer is None:
+            self.log_unreachable = now
+            return None
+        allowed = answer[0]
+        if answer[2]:
+            session = OPEN_ACCESS
         answers, other = (
             (self.log_grants, self.log_denials) if allowed else (self.log_denials, self.log_grants)
         )
@@ -903,7 +950,7 @@ class Companion:
             await self.logs.grant(session, allowed)
         except sqlite3.Error as error:
             log(f"the log store could not keep a Web UI session's access ({error})")
-        return answer if live else allowed
+        return answer
 
     async def forget_open_access(self) -> None:
         """The login is on now: what a browser could read without it ends here."""

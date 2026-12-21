@@ -49,6 +49,7 @@ COLUMNS = (
 )
 NAMES = COLUMNS.split(",")
 FRAME_BYTES = 8192  # kStatsStreamFrameBytes
+NOTHING: Mapping[int, int] = {}  # What a screen without a standing page holds.
 # Decimals each number is printed with (%.1f, %.2f, FixedText(ms, 3)); every other number
 # is an integer.
 PLACES: dict[str | None, int] = {
@@ -148,8 +149,19 @@ def _tag(*parts: str) -> int:
     return zlib.crc32("\n".join(parts).encode()) or 1
 
 
-def _rows(page: Page, kept: bool) -> list[str]:
-    return [str(rid) if kept and not only else row for rid, row, only in page["rows"]]
+def held(page: Page) -> dict[int, int]:
+    """What a screen holds once `page` is sent, by id: each row's hash, which costs a long page
+    little memory. A row only the archive holds is left out: its id may repeat across histories."""
+    return {rid: hash(row) for rid, row, only in page["rows"] if not only}
+
+
+def _rows(page: Page, kept: bool, before: Mapping[int, int]) -> list[str]:
+    """The rows as sent: a bare id for one the screen holds unchanged, never for one that only the
+    archive holds."""
+    return [
+        str(rid) if not only and (kept or before.get(rid) == hash(row)) else row
+        for rid, row, only in page["rows"]
+    ]
 
 
 def _flag(value: bool) -> str:
@@ -163,12 +175,14 @@ def stats_frames(
     snapshot: bool,
     header: Mapping[str, object] | None = None,
     kept: int = 0,
+    before: Mapping[int, int] = NOTHING,
 ) -> tuple[list[str], int]:
     """A Stats page's frames. `page`: boot, epoch, good, total, offset, limit, hasMore and `rows`
     (each row's id, text and whether only the archive holds it); `header` the header dict (None
     leaves it out, as for Home's rows-only fetch); `kept` a tag the screen still holds: when it is
     this page's, the rows go as their ids (whole when only the archive holds them: an id may repeat
-    across histories). Returns (frames, tag)."""
+    across histories). `before` is what the screen holds of its last standing page (`held`): a page
+    that is no snapshot sends those rows as their ids too. Returns (frames, tag)."""
     header_text = text(header) if header is not None else ""
     tag = _tag(
         header_text,
@@ -176,7 +190,7 @@ def stats_frames(
         json.dumps([page[name] for name in ("epoch", "total", "offset", "limit")]),
         *(row for _, row, _ in page["rows"]),
     )
-    rows = _rows(page, kept == tag)
+    rows = _rows(page, kept == tag, NOTHING if snapshot else before)
     frames, sent = [], 0
     while True:
         first = sent == 0
@@ -207,14 +221,16 @@ def stats_frames(
             return frames, tag
 
 
-def history_frame(page: Page, request: int, snapshot: bool, kept: int = 0) -> tuple[str, int]:
-    """A History page's one frame (at most 120 records stay under the frame budget).
-    Returns (frame, tag)."""
+def history_frame(
+    page: Page, request: int, snapshot: bool, kept: int = 0, before: Mapping[int, int] = NOTHING
+) -> tuple[str, int]:
+    """A History page's one frame (at most 120 records stay under the frame budget), `kept` and
+    `before` as in `stats_frames`. Returns (frame, tag)."""
     tag = _tag(
         json.dumps([page[name] for name in ("epoch", "total", "offset", "limit")]),
         *(row for _, row, _ in page["rows"]),
     )
-    rows = _rows(page, kept == tag)
+    rows = _rows(page, kept == tag, NOTHING if snapshot else before)
     return (
         f'{{"v":1,"type":"history","boot":{page["boot"]},"snapshot":{_flag(snapshot)},'
         f'"epoch":{page["epoch"]},"request":{request},"tag":{tag},"total":{page["total"]},'

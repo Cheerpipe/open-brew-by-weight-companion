@@ -324,6 +324,12 @@ class Record:
         # Served by the archive's replica (never by an upstream window), and the standing page's
         # serial.
         self.replica, self.serial = False, 0
+        # The rows of the last standing page the replica sent (pages.held).
+        self.held: dict[int, int] = {}
+
+    def forget(self) -> None:
+        """The next standing page is a snapshot: whole rows, whatever the screen holds."""
+        self.synced, self.held = False, {}
 
 
 class Screen:
@@ -611,7 +617,10 @@ class View:
     # The replica: pages from the archive's copy, no upstream window
     def fetch(self, screen: Screen, request: int, params: Params) -> None:
         if self.mux.companion.archive.serving():
-            _ = self.mux.companion.spawn(self._serve(screen, request, params, False, fetch=True))
+            serial = screen.records[self.kind].serial
+            _ = self.mux.companion.spawn(
+                self._serve(screen, request, params, False, serial, fetch=True)
+            )
         else:
             self.mux.attribute(
                 screen
@@ -627,7 +636,9 @@ class View:
             if record.replica and record.group is not None:
                 record.serial += 1
                 _ = self.mux.companion.spawn(
-                    self._serve(screen, record.request, record.params, not record.synced)
+                    self._serve(
+                        screen, record.request, record.params, not record.synced, record.serial
+                    )
                 )
 
     async def _serve(
@@ -636,13 +647,14 @@ class View:
         request: int,
         params: Params,
         snapshot: bool,
+        serial: int,
         fetch: bool = False,
         tag: int = 0,
     ) -> None:
         """One page from the replica; when its store cannot catch up in time (link down, no answer
-        within CATCH_UP_S) the page comes whole from the controller instead, never mixed."""
+        within CATCH_UP_S) the page comes whole from the controller instead, never mixed. `serial`
+        is the record's as the page was asked for: a standing page asked for since supersedes it."""
         archive, record = self.mux.companion.archive, screen.records[self.kind]
-        serial = record.serial
         page = header = None
         ready = await archive.ready(STORE[self.kind])
         if ready and self.mux.home.boot is None and not fetch:
@@ -683,11 +695,14 @@ class View:
                 self._upstream_subscribe(screen, request, params)
             return
         archive.counters["served"] += 1
+        before = pages.NOTHING if fetch else record.held
         if self.kind == "stats":
             screen.stats_seq += 1
-            frames, tag = pages.stats_frames(page, screen.stats_seq, request, snapshot, header, tag)
+            frames, tag = pages.stats_frames(
+                page, screen.stats_seq, request, snapshot, header, tag, before
+            )
         else:
-            frame, tag = pages.history_frame(page, request, snapshot, tag)
+            frame, tag = pages.history_frame(page, request, snapshot, tag, before)
             frames = [frame]
         if (
             page["archive"] is not None
@@ -696,7 +711,7 @@ class View:
         for text in frames:
             screen.send(text)
         if not fetch:
-            record.synced = True
+            record.synced, record.held = True, pages.held(page)
 
     def _query(self, params: Params) -> dict[str, object]:
         if self.kind == "history":
@@ -717,12 +732,21 @@ class View:
         record = screen.records[self.kind]
         if self.mux.companion.archive.serving():
             record.params, record.group, record.request = params, self.key(params), request
-            record.replica, record.synced = True, False
+            record.replica = True
+            if not window_only:
+                record.forget()
             record.serial += 1
             self.mux.attribute(screen)
             self.settle()  # Its upstream window, if it held one, is no longer its.
             _ = self.mux.companion.spawn(
-                self._serve(screen, request, params, not window_only, tag=0 if window_only else tag)
+                self._serve(
+                    screen,
+                    request,
+                    params,
+                    not record.synced,
+                    record.serial,
+                    tag=0 if window_only else tag,
+                )
             )
             return
         self._upstream_subscribe(screen, request, params, window_only)
@@ -731,7 +755,7 @@ class View:
         self, screen: Screen, request: int, params: Params, window_only: bool = False
     ) -> None:
         record = screen.records[self.kind]
-        record.replica = False
+        record.replica, record.held = False, {}
         old, group = record.group, self.key(params)
         # Nobody else holds the standing window: this screen may move it.
         alone = self.standing is not None and not any(
@@ -766,7 +790,8 @@ class View:
     def unsubscribe(self, screen: Screen, settle: bool = True) -> None:
         record = screen.records[self.kind]
         old = record.group
-        record.group, record.synced, record.replica = None, False, False
+        record.group, record.replica = None, False
+        record.forget()
         self._forget(old)
         record.serial += 1
         for fetch in [self.inflight, *self.queue]:
@@ -789,10 +814,12 @@ class View:
         record = screen.records[self.kind]
         if record.group is None:
             return
-        record.synced = False
+        record.forget()
         if record.replica:
             record.serial += 1
-            _ = self.mux.companion.spawn(self._serve(screen, record.request, record.params, True))
+            _ = self.mux.companion.spawn(
+                self._serve(screen, record.request, record.params, True, record.serial)
+            )
         elif record.group == self.standing:
             self._replay(screen)
         else:
@@ -1384,6 +1411,9 @@ class Mux:
         now = _now()
         repeated, screen.resync_at = now - screen.resync_at < RESYNC_REPEAT_S, now
         if repeated and now - self.resync_at >= RESYNC_UPSTREAM_S and self._resync_upstream():
+            for view in self.views.values():  # The controller sends none of the replica's pages.
+                if screen.records[view.kind].replica:
+                    view.resync(screen)
             return
         self._send_home(screen)
         screen.card = False

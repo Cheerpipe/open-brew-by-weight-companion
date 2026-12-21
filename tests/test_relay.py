@@ -1,17 +1,22 @@
 """The Web UI relay against a fake controller: handshake, signing and sealing, the header
 whitelist, the client id rewrite, RELAY_STALE, erase, passthrough, the Web UI switch and the
-link flag. The fake controller (tests/fake_controller.py) verifies every relayed request with
-its own copy of the design's formulas. Offline, inside the image (see the README).
+link flag, and which announcements and reopened links start a session. The fake controller
+(tests/fake_controller.py) verifies every relayed request with its own copy of the design's
+formulas. Offline, inside the image (see the README).
 """
 
 import asyncio
+import contextlib
+import gzip
 import json
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import aiohttp
 import pytest
-from aiohttp.test_utils import TestServer
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
 from cryptography.exceptions import InvalidTag
 
 import fake_controller
@@ -19,11 +24,12 @@ from companion import crypto
 from companion import relay as relay_module
 from companion import screens as screens_module
 from companion import service as service_module
+from companion.link import FrameCodec
 from companion.service import Companion, web_app
 from companion.store import Store
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import AsyncIterator, Callable, Mapping
 
     from companion.store import Account
 
@@ -525,3 +531,254 @@ def test_relay(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Companion relay: handshake, signing, sealing, whitelist, client id, stale retry, erase,
     passthrough and switch."""
     asyncio.run(relay_scenario(tmp_path, monkeypatch))
+
+
+class Linked(fake_controller.Controller):
+    """The fake controller with a link endpoint, able to restart as a real one does."""
+
+    def __init__(self) -> None:
+        super().__init__(SECRET, ID)
+        self.link = True
+        self.links = self.pings = 0
+        self.codec: FrameCodec | None = None
+        self.socket: web.WebSocketResponse | None = None
+        self.gone = False  # Restarted: the old socket stays silent until something reaches it.
+
+    async def link_socket(self, request: web.Request) -> web.StreamResponse:
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        nc = crypto.unb64(json.loads(await ws.receive_str())["nonce"], 16)
+        if self.mode == "forgotten":
+            await ws.send_json({"t": "erase", "mac": crypto.b64(crypto.mac(SECRET, b"E", nc))})
+            await ws.close()
+            return ws
+        ns = os.urandom(16)
+        await ws.send_json({"t": "challenge", "nonce": crypto.b64(ns)})
+        await ws.receive_str()
+        await ws.send_json({"t": "ready", "mac": crypto.b64(crypto.mac(SECRET, b"F", nc, ns))})
+        codec = FrameCodec(crypto.session_key(SECRET, nc, ns), send=b"f", receive=b"c")
+        self.links += 1
+        self.gone, self.codec, self.socket = False, codec, ws
+        async for message in ws:
+            if self.gone and self.socket is ws:
+                assert request.transport is not None
+                request.transport.abort()  # What a rebooted controller answers an old socket.
+                break
+            self.pings += codec.decode(message.data)["t"] == "ping"
+        return ws
+
+    def app(self) -> web.Application:
+        app = super().app()
+
+        async def close(_app: web.Application) -> None:
+            if self.socket is not None:
+                await self.socket.close()
+
+        app.on_shutdown.append(close)  # An open link would hold the server's own close.
+        return app
+
+    async def send(self, frame: dict[str, object]) -> None:
+        assert self.codec is not None
+        assert self.socket is not None
+        await self.socket.send_str(self.codec.encode(frame))
+
+    def restart(self) -> None:
+        self.gone, self.kr, self.kb = True, None, None
+
+    def update(self) -> None:
+        """A firmware update: another Web UI under another tag, after a restart."""
+        self.files["/"], self.tag = gzip.compress(b"new shell", mtime=0), "ef567890"
+        self.restart()
+
+
+@contextlib.asynccontextmanager
+async def linked(
+    data: Path,
+) -> AsyncIterator[tuple[Linked, Companion, TestClient[web.Request, web.Application], TestServer]]:
+    """A paired companion whose link to the fake controller is open and quiet."""
+    fake = Linked()
+    server = TestServer(fake.app(), host="127.0.0.1")
+    await server.start_server()
+    store = Store(data)
+    store.write("identity", {"id": ID, "key": V["companionPrivate"]})
+    store.save_pairing(SECRET, "Cafe Bar")
+    async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(force_close=True)) as http:
+        companion = Companion("Kitchen server", data, http, Idle)
+        await companion.open_log()
+        link = asyncio.create_task(companion.run_link())
+        companion.set_controller(("Cafe Bar", ("127.0.0.1", server.port or 0)))
+        client = TestClient(TestServer(web_app(companion)))
+        await client.start_server()
+        await eventually(lambda: companion.link == "open" and companion.relay.mode == "ready")
+        await asyncio.sleep(0.1)
+        try:
+            yield fake, companion, client, server
+        finally:
+            link.cancel()
+            await asyncio.gather(link, return_exceptions=True)
+            await client.close()
+            await companion.relay.close()
+            await companion.logs.close()
+    await server.close()
+
+
+def test_an_unchanged_controller_is_only_pinged(tmp_path: Path) -> None:
+    """Announcements from a controller whose link is open and whose session works cost one ping
+    each, never a relay session."""
+
+    async def scenario() -> None:
+        async with linked(tmp_path) as (fake, companion, client, _):
+            assert await (await client.get("/")).read() == b"shell"
+            gets, handshakes, pings, key = (
+                fake.relay_gets,
+                fake.handshakes,
+                fake.pings,
+                companion.relay.body_key,
+            )
+            for _ in range(10):
+                companion.set_controller(companion.controller)
+                await asyncio.sleep(0.02)
+            await eventually(lambda: fake.pings == pings + 10)
+            await asyncio.sleep(0.1)
+            assert (fake.relay_gets, fake.handshakes) == (gets, handshakes)
+            assert fake.pings == pings + 10
+            assert companion.relay.body_key is key, "the list of files stays current too"
+
+    asyncio.run(scenario())
+
+
+def test_an_announcement_that_says_something_starts_a_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A new address, a link that is down and a relay that is not ready each start one."""
+    monkeypatch.setattr(service_module, "BACKOFF_S", (30,) * 5)
+
+    async def scenario() -> None:
+        async with linked(tmp_path) as (fake, companion, _, server):
+            # The link is down: the announcement reopens it, and both share one session.
+            assert fake.socket is not None
+            await fake.socket.close()
+            await eventually(lambda: companion.link == "retry")
+            handshakes = fake.handshakes
+            companion.set_controller(companion.controller)
+            await eventually(lambda: companion.link == "open")
+            await asyncio.sleep(0.2)
+            assert fake.handshakes == handshakes + 1
+
+            # The Web UI through the companion went off and on again: asked while it is off.
+            fake.ui = False
+            assert await companion.relay.handshake() == "disabled"
+            companion.set_controller(companion.controller)
+            await eventually(lambda: fake.handshakes == handshakes + 3)
+            fake.ui = True
+            companion.set_controller(companion.controller)
+            await eventually(lambda: companion.relay.mode == "ready")
+            # ...and with the link open its `cfg` says it, without an announcement.
+            fake.ui = False
+            await fake.send({"t": "cfg", "ui": False})
+            await eventually(lambda: companion.relay.mode == "disabled")
+            fake.ui = True
+            await fake.send({"t": "cfg", "ui": True})
+            await eventually(lambda: companion.relay.mode == "ready")
+
+            # A new address.
+            moved = TestServer(fake.app(), host="127.0.0.1")
+            await moved.start_server()
+            monkeypatch.setattr(service_module, "BACKOFF_S", (0,) * 5)
+            handshakes, links = fake.handshakes, fake.links
+            companion.set_controller(("Cafe Bar", ("127.0.0.1", moved.port or 0)))
+            await eventually(lambda: fake.handshakes > handshakes and fake.links > links)
+            assert companion.base_url().endswith(f":{moved.port}")
+            assert moved.port != server.port
+            monkeypatch.setattr(service_module, "BACKOFF_S", (30,) * 5)
+            await moved.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_reopened_link_starts_one_session(tmp_path: Path) -> None:
+    """A controller that restarted announces itself while its old link still looks open: the ping
+    finds the dead link, and reopening it renews the session, once, so an update's Web UI shows."""
+
+    async def scenario() -> None:
+        async with linked(tmp_path) as (fake, companion, client, _):
+            assert await (await client.get("/")).read() == b"shell"
+            handshakes, links, pings = fake.handshakes, fake.links, fake.pings
+            fake.update()
+            companion.set_controller(companion.controller)
+            await eventually(lambda: fake.links == links + 1 and companion.link == "open")
+            await eventually(lambda: fake.handshakes > handshakes)
+            await asyncio.sleep(0.2)
+            assert fake.handshakes == handshakes + 1
+            assert fake.pings == pings + 1, "the one a link sends as it opens"
+            reply = await client.get("/")
+            assert await reply.read() == b"new shell"
+            assert reply.headers["ETag"] == '"1.0.0.ef567890"'
+            assert fake.handshakes == handshakes + 1
+
+    asyncio.run(scenario())
+
+
+def test_a_session_that_did_not_start_is_asked_for_again(tmp_path: Path) -> None:
+    """A controller still starting up can refuse the reopened link's session: the old one does not
+    count as new, so its next announcement asks again, and only that one."""
+
+    async def scenario() -> None:
+        async with linked(tmp_path) as (fake, companion, client, _):
+            assert await (await client.get("/")).read() == b"shell"
+            handshakes, gets, links = fake.handshakes, fake.relay_gets, fake.links
+            fake.update()
+            fake.mode = "busy"
+            companion.set_controller(companion.controller)
+            await eventually(lambda: fake.links == links + 1 and fake.relay_gets > gets)
+            await asyncio.sleep(0.1)
+            assert fake.handshakes == handshakes
+            fake.mode = "ok"
+            for _ in range(3):
+                companion.set_controller(companion.controller)
+                await asyncio.sleep(0.1)
+            assert fake.handshakes == handshakes + 1
+            assert await (await client.get("/")).read() == b"new shell"
+
+    asyncio.run(scenario())
+
+
+def test_a_new_address_starts_one_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The announcement of a new address starts it. The old address may take long to close its link;
+    the one opened after that is no reason for a second session."""
+
+    async def scenario() -> None:
+        async with linked(tmp_path) as (fake, companion, _, _):
+            assert companion.ws is not None
+            close = companion.ws.close
+
+            async def slowly() -> bool:
+                await asyncio.sleep(0.5)
+                return await close()
+
+            monkeypatch.setattr(companion.ws, "close", slowly)
+            moved = TestServer(fake.app(), host="127.0.0.1")
+            await moved.start_server()
+            handshakes, links = fake.handshakes, fake.links
+            companion.set_controller(("Cafe Bar", ("127.0.0.1", moved.port or 0)))
+            await eventually(lambda: fake.links > links and companion.link == "open")
+            await asyncio.sleep(0.2)
+            assert fake.handshakes == handshakes + 1
+            monkeypatch.setattr(service_module, "BACKOFF_S", (30,) * 5)
+            await moved.close()
+
+    asyncio.run(scenario())
+
+
+def test_forget_is_learned_from_the_link(tmp_path: Path) -> None:
+    """Forget closes the link; the next one answers with the signed erase."""
+
+    async def scenario() -> None:
+        async with linked(tmp_path) as (fake, companion, _, _):
+            fake.mode = "forgotten"
+            assert fake.socket is not None
+            await fake.socket.close()
+            await eventually(lambda: companion.pairing.state == "unpaired")
+            assert companion.store.pairing() is None
+
+    asyncio.run(scenario())
