@@ -474,7 +474,7 @@ class Companion:
         return await self._session(ws, codec)
 
     async def _session(self, ws: aiohttp.ClientWebSocketResponse, codec: FrameCodec) -> str:
-        self.ws, self.outbox = ws, asyncio.Queue()
+        self.ws, self.outbox, address = ws, asyncio.Queue(), self._target()[1]
         self.link, self.link_reason = "open", ""
         self.hold, self.held, self.full_ep, self.reported = False, [], None, None
         # This session's cfg and dev re-arm the logsub; the last session's cfg says nothing about
@@ -512,7 +512,8 @@ class Companion:
             self.archive.stop()
             self.screens.mux.unpark()
             self.ws = self.outbox = None
-            self.lost_session = self.relay.sessions
+            if address == self._target()[1]:  # Moving to another one started its own session.
+                self.lost_session = self.relay.sessions
             self.gbs.link_down()
             self._set_route("direct")
             self.hold, self.held = False, []

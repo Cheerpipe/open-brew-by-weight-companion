@@ -743,6 +743,33 @@ def test_a_session_that_did_not_start_is_asked_for_again(tmp_path: Path) -> None
     asyncio.run(scenario())
 
 
+def test_a_new_address_starts_one_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The announcement of a new address starts it. The old address may take long to close its link;
+    the one opened after that is no reason for a second session."""
+
+    async def scenario() -> None:
+        async with linked(tmp_path) as (fake, companion, _, _):
+            assert companion.ws is not None
+            close = companion.ws.close
+
+            async def slowly() -> bool:
+                await asyncio.sleep(0.5)
+                return await close()
+
+            monkeypatch.setattr(companion.ws, "close", slowly)
+            moved = TestServer(fake.app(), host="127.0.0.1")
+            await moved.start_server()
+            handshakes, links = fake.handshakes, fake.links
+            companion.set_controller(("Cafe Bar", ("127.0.0.1", moved.port or 0)))
+            await eventually(lambda: fake.links > links and companion.link == "open")
+            await asyncio.sleep(0.2)
+            assert fake.handshakes == handshakes + 1
+            monkeypatch.setattr(service_module, "BACKOFF_S", (30,) * 5)
+            await moved.close()
+
+    asyncio.run(scenario())
+
+
 def test_forget_is_learned_from_the_link(tmp_path: Path) -> None:
     """Forget closes the link; the next one answers with the signed erase."""
 
