@@ -183,6 +183,7 @@ class Companion:
         self.held: list[Frame] = []
         self.ping_now = asyncio.Event()
         self.heard_at = 0.0  # time.monotonic() of the last controller frame.
+        self.lost_session = -1  # The relay session (`Relay.sessions`) as the last open link ended.
         self.unknown_frames = 0
         self.unknown_kinds: set[str] = set()
         self.cfg: ControllerCfg = {"lm": False, "conn": "ws", "observe": True}
@@ -277,7 +278,9 @@ class Companion:
             done(proved)
 
     def set_controller(self, target: Target | None) -> None:
-        """The controller in use, on start and on each of its mDNS announcements."""
+        """The controller in use, on start and on each of its mDNS announcements. One that has not
+        changed costs it the ping alone: with the link open and the relay ready, a session starts
+        only if none did since an earlier link was lost."""
         if target is None:
             return
         moved = self.controller is not None and target[1] != self.controller[1]
@@ -290,7 +293,9 @@ class Companion:
         else:
             self.poke()  # It announced itself: check an open link, or reopen a closed one now.
         self.pairing.start()
-        _ = self.spawn(self.relay.handshake())  # Also how a forgotten companion learns it.
+        # Without a link it is also how a forgotten companion learns it.
+        news = moved or self.ws is None or self.relay.mode != "ready"
+        _ = self.spawn(self.relay.handshake(since=None if news else self.lost_session))
 
     async def controller_request(
         self, method: str, url: str, body: Mapping[str, object] | None = None
@@ -478,6 +483,9 @@ class Companion:
         self.unknown_kinds.clear()
         self.heard_at = 0.0
         log(f"link open to {self._target()[0]}")
+        # The controller may have restarted, with another Web UI: a session from before says nothing
+        # about it. One already made (or being made) since the last link ended does.
+        _ = self.spawn(self.relay.handshake(since=self.lost_session))
         writer = self.spawn(self._writer(ws, codec, self.outbox))
         pinger = self.spawn(self._pinger())
         try:
@@ -500,6 +508,7 @@ class Companion:
             self.archive.stop()
             self.screens.mux.unpark()
             self.ws = self.outbox = None
+            self.lost_session = self.relay.sessions
             self.gbs.link_down()
             self._set_route("direct")
             self.hold, self.held = False, []

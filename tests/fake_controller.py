@@ -400,6 +400,10 @@ class Controller:
         self.request_id += 1
         return self.answer(identity, {"accepted": True, "requestId": self.request_id}, status=202)
 
+    async def link_socket(self, request: web.Request) -> web.StreamResponse:
+        """No link, only a recorded request, unless a test's controller has one."""
+        return await self.api(request)
+
     # --- ui-stream ----------------------------------------------------------------------
     async def stream(self, request: web.Request) -> web.StreamResponse:
         host = request.headers.get("Host", "")
@@ -428,6 +432,7 @@ class Controller:
         app = web.Application()
         app.router.add_get("/api/v1/companion/relay", self.relay_get)
         app.router.add_post("/api/v1/companion/relay", self.relay_post)
+        app.router.add_get("/api/v1/companion/link", self.link_socket)
         app.router.add_get("/api/v1/ui/ui-stream", self.stream)
         app.router.add_route("*", "/api/{tail:.*}", self.api)
         app.router.add_get("/{tail:.*}", self.file)

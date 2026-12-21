@@ -319,7 +319,8 @@ counted, and the page asks you to update the companion.
   sends a ping immediately: a link whose socket died with the controller's
   restart — a reboot sends no FIN or RST — fails that ping at once, or by
   the 30-second timeout at the latest, instead of at the next ping
-  interval.
+  interval. The ping is all an unchanged controller's announcement costs: with
+  the link open and the relay ready it starts no relay session.
 - **Reconnection:** after 5, 15 and 60 seconds, then every 5 minutes, and at
   once when the controller announces itself over mDNS or answers a relay
   handshake (a screen's request after the controller restarted starts one).
@@ -329,7 +330,11 @@ counted, and the page asks you to update the companion.
   moves the address and leaves an open link alone. A relay handshake that
   nobody answered (the controller was off when the companion started) is
   asked again on the same schedule before each attempt, so a manual address
-  that mDNS does not reach still reconnects. `RETRY_LATER` (a shot
+  that mDNS does not reach still reconnects. A link that opens again after a
+  loss starts one relay session, unless one was made since the loss: the
+  controller may have restarted with an update, and the list of Web UI files
+  is read again only in a new session. If that session fails, the next
+  announcement asks again. `RETRY_LATER` (a shot
   with a scale or a scale connection in progress) retries every 15 seconds,
   however often it comes. An unexpected error in one session is logged with
   its traceback and counts as a failed attempt; the gateway keeps serving.
@@ -429,9 +434,10 @@ controller's work does not grow with the number of screens. The controller stays
 in charge of sign-in, Admin unlock, lockouts and every safety gate; the direct
 address works as before, and neither interrupts the other.
 
-**Relay session.** It needs no clock and stores nothing. At start, on each
-controller announcement and when the controller answers `RELAY_STALE`, the
-service reads `GET /api/v1/companion/relay` (the controller's 16-byte
+**Relay session.** It needs no clock and stores nothing. At start, when the
+link opens again after a loss, when the controller answers `RELAY_STALE`, and on
+a controller announcement that finds a new address, the link down or the relay
+not ready, the service reads `GET /api/v1/companion/relay` (the controller's 16-byte
 challenge `rb`), then `POST`s its id, a fresh nonce `nc` and
 `HMAC(S, "R" ‖ rb ‖ nc)`. The controller proves the secret back with
 `HMAC(S, "Q" ‖ rb ‖ nc)` and says whether the Web UI goes through the
