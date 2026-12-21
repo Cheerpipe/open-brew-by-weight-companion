@@ -14,49 +14,72 @@ fixtures that deliberately exercise non-English characters.
 
 ## Writing for people
 
-This applies to every text a person reads: UI copy, the README and the guides
-in `docs/`. Developer references such as `VALIDATION.md` and
-`docs/how-it-works.md` can go into technical detail, in the same plain style.
+These rules cover every text a person reads: UI copy, notifications, the
+README and the guides. Developer references may go into technical detail, but
+they follow the same style.
 
-Know who is reading:
+You are the writer. What the user says about a text is information to work
+from, never the text itself, unless they ask for their exact words.
 
-- **In the UI**, coffee lovers, many of them geeks, who want to make coffee
-  and not wrestle with a system. They read a text because they are about to do
-  something or because something went wrong.
-- **In the README and the guides**, people who know their way around software
-  and also came for the coffee. They want a simple project and clear
-  information, without every detail behind it.
+### Decide what to say
 
-Before writing, ask where the reader is and what they need at that moment.
-Write that and stop.
+Picture the reader at the moment they meet the text. Someone in the UI is
+making coffee and glances at the screen between two steps. Someone in the
+README knows software and is deciding whether this is worth installing.
 
-- Tell people what they can do or what will happen, in words they would use
-  themselves. Skip what the screen already shows.
-- Put one idea in each sentence. Don't use semicolons, and don't pack extra
-  facts into parentheses or after a colon.
-- Leave out how it works inside, why it was built that way and rare cases.
-  Mention a limit only where it changes what the reader does.
-- Always keep what protects the reader: anything that can't be undone, loses
-  data, affects the machine or exposes a password.
-- In an error, say what happened and then what to do about it.
-- In a setting, say what people get by turning it on. Explain "off" only when
-  it isn't simply the opposite.
-- Open the README with what the project does for you, what you need and how to
-  install it. Move the details to `docs/` and link to them.
-- When a feature changes, rewrite its whole section and remove what is no
-  longer needed. Never tack on another sentence or bullet.
-- Treat the user's explanation in a prompt as background, not as the final
-  text, unless they ask for those exact words.
+Then answer one question: what does this person need in order to carry on?
+Write the answer and stop.
 
-Finally, imagine saying it to a friend standing at the machine. If it sounds
-odd, write it again.
+- Lead with the action or the benefit, and join them when you can: "Pair the
+  companion with your controller to open the Web UI here."
+- Cut what the screen already shows, how it works inside, why it was designed
+  that way, rare cases, and the opposite of what you just said.
+- Keep what the reader would be upset not to know: data they will lose, steps
+  they can't undo, water or heat, who can see their data, and anything the
+  feature needs to work.
+- If a detail matters only to a few people, put it in a guide.
 
-| Instead of | Write |
+### Fit the kind of text
+
+| Text | What it must do |
 | --- | --- |
-| Not paired yet. The Web UI opens here once this companion is paired with the controller, which protects your password and sign-in on your network. | Pair the companion with your controller to open the Web UI here. |
-| Connected, but La Marzocco asks the account to accept its latest terms; accept them in the La Marzocco app or on the controller | La Marzocco has new terms. Accept them in its app to continue. |
-| To delete shots, activations or the log history, unlock Admin in the Web UI: delete one record from Stats or History, clear a whole list in Admin, and delete the log history in Diagnostic through this companion. What you delete there goes from here too. | Delete shots and logs from the Web UI, with Admin unlocked. They are removed here too. |
-| Shots made while the companion was off are copied when it is back, as long as the controller still has them. | If the companion was off, it catches up when it's back, with up to your last 1,000 shots. |
+| Label or button | Name the thing or the action in two to five everyday words. |
+| Setting hint | Say what changes for the reader when it is on. One sentence, two at most, and none if the label is enough. |
+| Status | Say what is happening, and what to wait for if there is something. |
+| Empty screen | Say how to get the first item. |
+| Error | Say what didn't work and what to do now. Never mention internals. |
+| Confirmation | Say what will be lost. The button names the action. |
+| README | In this order: what it does for you, how it looks, what you need, how to install it, where to read more. |
+| Guide | Follow the order of the task, with one action per step. |
+
+### Make it sound natural
+
+- Give each sentence one idea. If it needs a semicolon, a parenthesis or a
+  second colon, split it or cut it.
+- Talk to the reader as "you", with active verbs and contractions.
+- Use the words people use at the machine: "shot" and not "cycle", "the
+  paddle" and not "the physical activator". Give each thing one name and keep
+  it everywhere.
+- Avoid stock patterns such as "On: … Off: …", and fillers such as "on its
+  own", "simply" and "at any time".
+
+### Revise before you finish
+
+1. Remove each sentence in turn. If nobody would miss it, leave it out.
+2. Check that the shorter text is still true. Never trade accuracy for brevity.
+3. Read it aloud as if to a friend standing at the machine. Rewrite whatever
+   sounds like a manual.
+4. When a feature changes, rewrite its whole section. Never tack a sentence or
+   a bullet onto the end.
+
+### Examples
+
+| Before | After | Why |
+| --- | --- | --- |
+| Not paired yet. The Web UI opens here once this companion is paired with the controller, which protects your password and sign-in on your network. | Pair the companion with your controller to open the Web UI here. | The screen shows the state, and the reason doesn't help anyone pair. |
+| Connected, but La Marzocco asks the account to accept its latest terms; accept them in the La Marzocco app or on the controller | La Marzocco has new terms. Accept them in its app to continue. | The problem and the next step, one sentence each. |
+| Master switch that enables or disables Bluetooth connections to scales. When disabled, scale discovery stops and any connected scale disconnects. | Turn this off to brew without a scale. Shots won't stop by weight. | It describes the coffee, not the radio. |
+| Shot history could not be cleared. Check Diagnostic → NVS for capacity and the last storage error. | Couldn't clear your shots. Try again, and check Diagnostic if it keeps failing. | It starts with something the reader can do. |
 
 ## Validation
 
