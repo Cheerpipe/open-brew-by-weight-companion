@@ -9,7 +9,8 @@ controller works without it.
 - **Every screen stays live.** Watch the same shot on your phone, your tablet and
   your computer.
 - **Your whole shot history.** The controller keeps your newest 1,000 shots. The
-  companion keeps them all, and you can look at them with the machine off.
+  companion keeps them all, and you can look at them even with the
+  controller off.
 - **A secure address.** Open the Web UI over HTTPS and install it as an app on
   your phone.
 - **Notifications.** See a shot's time and yield when it ends, even with the app
