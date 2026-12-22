@@ -151,7 +151,7 @@ COMPOSE_STACKS = (
     ("compose.yaml", "compose.host.yaml"),
     ("compose.yaml", "compose.existing-network.yaml"),
 )
-# The firmware's own files that tests/fixtures copies, path in the firmware repository.
+# The firmware's own files copied here, path in the firmware repository.
 FIRMWARE_FIXTURES = {
     "tests/fixtures/beanconqueror-v1.vectors.json": "docs/schemas/beanconqueror-v1.vectors.json",
     "tests/fixtures/companion-link-v1.vectors.json": "docs/schemas/companion-link-v1.vectors.json",
@@ -161,6 +161,7 @@ FIRMWARE_FIXTURES = {
     "tests/fixtures/stats-header-v1.vectors.json": "docs/schemas/stats-header-v1.vectors.json",
     "tests/fixtures/mahlkonig-gbs-v1.vectors.json": "docs/schemas/mahlkonig-gbs-v1.vectors.json",
     "tests/fixtures/companion_replay_v1.json": "src/tests/fixtures/companion_replay_v1.json",
+    "scripts/check_writing.py": "scripts/check_writing.py",
 }
 FIRMWARE_REPOSITORY = "Open-Brew-by-Weight"
 R3_MANUAL = (
@@ -266,6 +267,19 @@ def markdown_anchors(prose: str) -> set[str]:
         used.add(candidate)
         anchors.add(candidate)
     return anchors
+
+
+def writing_check(paths: list[str]) -> tuple[list[str], list[str]]:
+    """The writing errors of the README and the changed guide paragraphs, and a reminder."""
+    result = subprocess.run(
+        [sys.executable, "scripts/check_writing.py", *paths],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    lines = (result.stdout + result.stderr).splitlines()
+    return (lines, []) if result.returncode else ([], lines)
 
 
 def docs_errors() -> list[str]:
@@ -500,7 +514,7 @@ def firmware_checkout() -> Path | None:
 
 
 def firmware_errors(firmware: Path) -> list[str]:
-    """tests/fixtures holds byte-identical copies of the firmware's shared files."""
+    """The files shared with the firmware are byte-identical copies."""
     errors: list[str] = []
     for copy, original in FIRMWARE_FIXTURES.items():
         source = firmware / original
@@ -576,6 +590,7 @@ def check(name: str) -> int:
     else:
         checks = {
             "docs": docs_errors,
+            "writing": lambda: writing_check([])[0],
             "suppressions": suppression_errors,
             "compose": compose_errors,
             "pins": pins_errors,
@@ -955,7 +970,7 @@ commands:
                            one gate profile; unit takes pytest arguments
   image                    build the test and runtime images (fetches Alpine
                            packages when Docker has not cached them)
-  check NAME               one contract check: docs, suppressions, compose,
+  check NAME               one contract check: docs, writing, suppressions, compose,
                            pins, firmware, pip-audit
   clean --dry-run|--confirm
                            list or remove artifacts/runs
@@ -1116,7 +1131,9 @@ def main() -> int:
             else:
                 risk = override
             run = Run(command, risk, verbosity)
+            writing, reminder = writing_check(paths or changed_paths())
             prelude = [
+                *reminder,
                 *(f"{r} {p}" for p, r in details),
                 *(
                     f"warning: changed path outside requested scope: {p}"
@@ -1124,10 +1141,10 @@ def main() -> int:
                 ),
                 f"risk={risk}",
             ]
-            contract = docs_errors() + suppression_errors()
+            contract = docs_errors() + writing + suppression_errors()
             if contract or risk == "R0":
                 lines = prelude + (
-                    contract or ["documentation links, context paths and suppressions: OK"]
+                    contract or ["documentation links, context paths, writing and suppressions: OK"]
                 )
                 return record(run, lines, 1 if contract else 0, "contract")
             needed = (

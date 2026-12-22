@@ -52,6 +52,7 @@ sets the default). Compact prints the outcome and the failing step's output.
 
 | Step | What it runs |
 | --- | --- |
+| `writing` | `scripts/check_writing.py` on the README and on each guide paragraph you change |
 | `suppressions` | no inline suppression in any source, no relaxed tool configuration |
 | `ruff`, `ruff-format` | `ruff check` and `ruff format --check` on every Python source and `scripts/dev` |
 | `mypy` | `mypy --strict` on `companion/`, `gateway/`, `tests/` and `scripts/` |

@@ -14,9 +14,9 @@ controller works without it.
   your phone.
 - **Notifications.** See a shot's time and yield when it ends, even with the app
   closed.
-- **More room for your scale.** The companion can handle La Marzocco's cloud and a
-  Mahlkönig grinder, so the controller has less to do. The grinder part hasn't been
-  tested with a real one yet.
+- **Help with La Marzocco and Mahlkönig.** The companion can handle both
+  connections for the controller. The grinder part hasn't been tested with a real
+  one yet.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Cheerpipe/ha-open-brew-by-weight/main/docs/images/dashboard/stats-dark.png">
@@ -50,17 +50,17 @@ companion also needs a free IP address. The setup suggests one.
    it can't work out.
 
 2. On each phone, tablet or computer, open
-   **`http://openbrewbyweight-secure.local`** and follow the steps. You do this once
-   per device, so it trusts the secure address.
+   **`http://openbrewbyweight-secure.local`** and follow the steps. You'll install a
+   certificate once per device, and the device may show a warning about it.
 3. Open **`https://openbrewbyweight-secure.local`**. It shows a six-digit code.
-4. Choose **Open the controller's Admin**, unlock it, type the code in
+4. Choose **Open the controller's Admin**, unlock it with the controller password, type the code in
    **Admin → Companion** and choose **Approve**.
 
 The Web UI opens. If you renamed your controller, the address follows its name: a
 controller called `Cafe Bar` gives `https://cafe-bar-secure.local`.
 
-**Keep the `data` folder.** It holds your shots and the certificate your devices
-trust. If you delete it, you'll have to set everything up again.
+**Keep the `data` folder.** If you delete it, you lose every shot saved there and
+have to set up the companion and all your devices again.
 
 ### Update it
 

@@ -18,7 +18,7 @@ subset of the applicable gates does not validate the change.
 
 | Risk | Typical change | Required automated gate | Manual evidence |
 | --- | --- | --- | --- |
-| R0 | Documentation and metadata | contract: documentation links and anchors, context paths, no suppressions | none |
+| R0 | Documentation and metadata | contract: documentation links and anchors, context paths, writing, no suppressions | none |
 | R1 | Companion pages, pure logic (Stats, the dashboard filter, archive pages), tests, tooling | R0 + every linter, formatter, the strict type check and the security scan + the whole test suite with its coverage floor, in the test image | as identified |
 | R2 | Persistence and migrations, the Web UI relay and screens, the La Marzocco client, the image, compose files, `./setup`, runtime dependencies | R1 + both images rebuilt + runtime pins checked against the image + dependency vulnerability audit | subsystem-dependent |
 | R3 | The gateway (TLS, certificates, nginx), pairing, keys and the controller link, the firmware's shared fixtures, unknown paths | R2 + the shared fixtures compared with the firmware checkout | pairing with a real controller required |

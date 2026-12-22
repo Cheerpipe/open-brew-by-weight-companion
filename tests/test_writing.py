@@ -2,23 +2,15 @@
 
 import json
 import re
+import runpy
 from html import unescape
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-MAX_CHARACTERS = 250
-MAX_SENTENCES = 5
-MAX_WORDS = 30
-
-PROBLEMS = {
-    "semicolon": re.compile(r";"),
-    "On:/Off: pattern": re.compile(r"\b(?:On|Off):"),
-    "stiff negative": re.compile(r"\b(?:is|are|was|were|do|does|did|could|can|will) ?not\b"),
-    "internal word": re.compile(r"\b(?:mDNS|softap|frames?|payload)\b", re.IGNORECASE),
-    "old name": re.compile(r"\bdevice (?:password|name)\b", re.IGNORECASE),
-}
+CHECK = runpy.run_path(str(ROOT / "scripts/check_writing.py"))
+PAGE_INTERNALS = re.compile(r"\b(?:mDNS|frames?|payload)\b", re.IGNORECASE)
 
 
 def script_texts(name: str) -> dict[str, str]:
@@ -46,19 +38,6 @@ TEXTS = {
 }
 
 
-def problems(text: str) -> list[str]:
-    """Name every writing rule the text breaks."""
-    sentences = [part for part in re.split(r"(?<=[.!?:])\s+", text) if part]
-    found = [name for name, pattern in PROBLEMS.items() if pattern.search(text)]
-    if len(text) > MAX_CHARACTERS:
-        found.append("too long")
-    if len(sentences) > MAX_SENTENCES:
-        found.append("too many sentences")
-    if any(len(sentence.split()) > MAX_WORDS for sentence in sentences):
-        found.append("sentence too long")
-    return found
-
-
 def test_every_page_has_texts() -> None:
     """The readers above still find the texts of all three pages."""
     for name, least in (("companion/page.html", 60), ("companion/ui-off.html", 4)):
@@ -69,20 +48,32 @@ def test_every_page_has_texts() -> None:
 @pytest.mark.parametrize("where", TEXTS)
 def test_text_reads_well(where: str) -> None:
     """Each text is short, plain and uses today's names."""
-    assert problems(TEXTS[where]) == [], TEXTS[where]
+    assert CHECK["screen_problems"](TEXTS[where]) == [], TEXTS[where]
+    assert not PAGE_INTERNALS.search(TEXTS[where]), TEXTS[where]
 
 
 @pytest.mark.parametrize(
-    ("text", "problem"),
+    "text",
     [
-        ("Waiting; try again.", "semicolon"),
-        ("On: keeps a copy.", "On:/Off: pattern"),
-        ("The controller did not answer.", "stiff negative"),
-        ("Enter the device password.", "old name"),
-        ("word " * 31, "sentence too long"),
-        ("One. Two. Three. Four. Five. Six.", "too many sentences"),
+        "Waiting; try again.",
+        "On: keeps a copy.",
+        "The controller did not answer.",
+        "Enter the device password.",
+        "word " * 31,
+        "One. Two. Three. Four. Five. Six.",
     ],
 )
-def test_the_check_catches(text: str, problem: str) -> None:
+def test_the_check_catches(text: str) -> None:
     """A text that breaks a rule is reported."""
-    assert problem in problems(text)
+    assert CHECK["problems"](text)
+
+
+def test_guides_are_read_as_people_see_them() -> None:
+    """Code and developer sections don't count, and each paragraph keeps its line."""
+    guide = "# Top\n\nRun `a; b`.\n\n```sh\nc; d\n```\n\n- One.\n- Two;\n  three.\n"
+    assert CHECK["paragraphs"](guide + "\n## Development\n\nOld; text.\n") == [
+        (1, "Top"),
+        (3, "Run code."),
+        (9, "One."),
+        (10, "Two; three."),
+    ]

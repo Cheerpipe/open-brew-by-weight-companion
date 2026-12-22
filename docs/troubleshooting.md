@@ -184,12 +184,10 @@ the controller. Then choose on the companion's page:
 
 - **Pair again**, and approve the request in Admin → Companion. The new
   pairing replaces the old one.
-- **Erase this pairing**, if you no longer want the companion. It deletes
-  the pairing, your La Marzocco account and the companion's La Marzocco
-  installation key. The archive of your shots and activations and the log
-  history stay; pairing the same controller again brings them back, and the
-  Web UI can then delete them. Open the page over HTTPS for this; over plain
-  HTTP it asks you to.
+- **Unpair**, if you no longer want the companion. It deletes the pairing, your
+  La Marzocco account and the companion's La Marzocco installation key. Your
+  shots, activations and log stay there and come back if you pair the same
+  controller again. Open the page at its `https://` address to do this.
 
 Until you choose one, your La Marzocco account stays on the companion.
 

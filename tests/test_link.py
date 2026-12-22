@@ -1149,7 +1149,7 @@ async def scenario(monkeypatch: pytest.MonkeyPatch, lines: Lines) -> None:
                     assert reply.status == 202
                 await eventually(lambda: companion.pairing.state == "error")
 
-            # --- Paired again, then not recognized: "Erase this pairing" on the page ----
+            # --- Paired again, then not recognized: "Unpair" on the page ----
             fake.mode, fake.pair_state, fake.reveal_status = "ok", "approved", 202
             async with http.post(page_url + "/pair", json={}) as reply:
                 assert reply.status == 202

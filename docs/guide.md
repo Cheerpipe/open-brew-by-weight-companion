@@ -16,9 +16,9 @@ You do this once, and it takes about a minute.
 
 The companion's page then opens the Web UI.
 
-The controller's own page isn't encrypted, so pair on a network you trust. Any
-device on your network can approve the request. The code makes sure you're
-approving this companion and not another device.
+The controller's own page isn't encrypted, so pair on a network you trust. Anyone
+who can unlock Admin can approve the request. The code makes sure you're approving
+this companion and not another device.
 
 - **The request expired:** press **Pair with the controller** and approve the new
   one.
@@ -30,7 +30,7 @@ approving this companion and not another device.
 
 After a factory reset, the controller no longer knows the companion. The
 companion stops using your La Marzocco account but keeps it until you choose
-**Pair again** or **Erase this pairing** on its page. Your shots and the log stay
+**Pair again** or **Unpair** on its page. Your shots and the log stay
 either way, and come back when you pair the same controller again.
 
 ## Use several screens at once
