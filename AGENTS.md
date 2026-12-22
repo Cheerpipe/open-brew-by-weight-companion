@@ -21,6 +21,12 @@ they follow the same style.
 You are the writer. What the user says about a text is information to work
 from, never the text itself, unless they ask for their exact words.
 
+Follow the workflow in the firmware's
+[Writing for people](https://github.com/Cheerpipe/Open-Brew-by-Weight/blob/main/docs/UX_WRITING.md):
+it says who reads each text, at what moment, and what to check before you finish.
+`tests/test_writing.py` also catches semicolons, stiff phrases and sentences that
+run too long. Fix the text, never the test.
+
 ### Decide what to say
 
 Picture the reader at the moment they meet the text. Someone in the UI is

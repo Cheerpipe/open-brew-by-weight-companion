@@ -52,8 +52,8 @@ up with the controller's own log.
   companion saw and why it did not use it. `no answer yet` means the device did
   not reply in time; `not the controller named in OBBW_CONTROLLER_NAME` means
   the name does not match.
-- If you have several controllers, set `OBBW_CONTROLLER_NAME` to the device
-  name of the one to use.
+- If you have several controllers, set `OBBW_CONTROLLER_NAME` to the name
+  of the one to use.
 
 ### When mDNS does not reach the companion
 

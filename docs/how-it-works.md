@@ -25,7 +25,7 @@ The supervisor browses that service type with
 [python-zeroconf](https://github.com/python-zeroconf/python-zeroconf) and
 picks the controller by that entry, so a renamed controller, or one renamed
 `-2` after a name clash, is still found. With `OBBW_CONTROLLER_NAME` it picks
-the controller whose device name matches; with a `.local` name in
+the controller whose name matches; with a `.local` name in
 `OBBW_CONTROLLER_URL`, the one whose host name matches. An IP address in
 `OBBW_CONTROLLER_URL` turns discovery off completely.
 
@@ -291,7 +291,7 @@ this version does not know (from a newer controller) is ignored and
 counted, and the page asks you to update the companion.
 
 - **The controller's name:** when the link opens, and again whenever the
-  controller is renamed, it sends its device name in a `dev` frame. The page
+  controller is renamed, it sends its new name in a `dev` frame. The page
   and its pairing message use that name instead of the address, however the
   controller was found (by mDNS or by a configured address).
 - **Liveness:** a `ping` as soon as the link opens, then every 2 minutes,
@@ -464,7 +464,7 @@ session, the browser's address from nginx, the browser's own
 in hex, where `URI` is the path and query exactly as sent and `session` the
 sealed `X-WebUI-Session` value exactly as sent. Everything that carries a
 credential is sealed with AES-256-GCM under `Kb`: the session token and the
-device password (as base64 header values), the request body (raw ciphertext,
+controller password (as base64 header values), the request body (raw ciphertext,
 the 16-byte tag appended) and every JSON answer (sealed under a response
 counter the controller names in `X-OBBW-Enc`, which never reaches the
 browser). The 12-byte nonce is the direction, a context byte, two zeros and

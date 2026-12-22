@@ -8,6 +8,9 @@ trusts the companion, opens the steps for that device, and offers the right
 download. Opened on a computer, the iPhone and Android steps also
 show a QR code that downloads the file straight onto the phone.
 
+If you set up your devices before the certificate covered the companion's IP
+address, they need the new certificate once after you update.
+
 The steps below are the same as on that page, for reference. The companion's
 name comes from your controller's: a controller called `Cafe Bar` gives
 `cafe-bar-secure.local`, so use that instead of `openbrewbyweight-secure.local`

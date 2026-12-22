@@ -201,8 +201,7 @@
             pair: "Pair with the controller",
             pairAgain: "Pair again",
             searching: "Looking for the controller on your network…",
-            unpaired:
-              "Not paired yet. The Web UI opens here once this companion is paired with the controller, which protects your password and sign-in on your network. Pairing also lets several phones, tablets and computers use it at the same time, and lets the controller hand its La Marzocco cloud connection to the companion.",
+            unpaired: "Pair the companion with your controller to open the Web UI here.",
             requesting: "Asking the controller…",
             pending:
               "Waiting for your approval. On the controller's own page, open Admin → Companion and type this code:",
@@ -211,55 +210,51 @@
             copied: "Copied",
             copyFailed: "Select the code to copy it",
             adminHelp:
-              "Its address is not encrypted, so do this on a network you trust. Any device on your network can do it. This page continues by itself.",
+              "The controller's page isn't encrypted, so do this on a network you trust. This page continues once you approve.",
             unsupported:
-              "This controller's firmware cannot pair yet. Update it at its own address, then pair again.",
-            pendingNoCode: "Waiting for the controller to prepare the request…",
+              "Your controller needs an update before it can pair. Update it, then pair again.",
+            pendingNoCode: "Waiting for the controller…",
             expires: "The request expires in {m} min.",
             paired: "Paired with {name}.",
-            denied: "The controller declined the request.",
-            expired: "The request expired before it was approved.",
+            denied: "The request was declined on the controller.",
+            expired: "The request expired. Pair again to get a new code.",
             ignored:
-              "The controller ignores this companion. Choose Stop ignoring in Admin → Companion, then pair again.",
+              "The controller is ignoring this companion. Choose Stop ignoring in Admin → Companion, then pair again.",
             already_paired:
-              "The controller is already paired with a companion. Forget it in Admin → Companion first.",
-            busy: "Another companion is asking to pair right now. Try again in a few minutes.",
-            rate_limited:
-              "The controller received another request a moment ago. Try again in a few seconds.",
-            unreachable: "The controller did not answer. Is it on?",
+              "The controller is already paired with another companion. Forget it in Admin → Companion first.",
+            busy: "Another companion is asking to pair. Try again in a few minutes.",
+            rate_limited: "Wait a few seconds, then try again.",
+            unreachable: "The controller didn't answer. Check that it's on.",
             not_recognized:
-              "The controller no longer recognizes this companion, for example after a factory reset, so the companion stopped using your La Marzocco account. It still keeps the account until you pair again or erase this pairing.",
+              "The controller doesn't know this companion anymore, maybe because of a factory reset. Pair again to keep using it. Your La Marzocco account stays here until you pair again or erase this pairing.",
             erase: "Erase this pairing",
             eraseHttps: "Open this page over HTTPS to erase the pairing.",
             eraseConfirm:
-              "Erase this pairing, the La Marzocco account and the companion's La Marzocco installation from this companion? Its copy of your shot history and the controller's log stay here, and come back if you pair this controller again.",
+              "Erase this pairing? The companion forgets the controller and your La Marzocco account. Your shots and the controller's log stay here, and come back if you pair this controller again.",
             version:
-              "The controller and this companion use different versions of their connection. Update both to their latest release.",
-            unknown:
-              "The controller sent messages this companion does not understand. Update the companion.",
-            error: "Pairing did not work. The companion's log says why.",
+              "The controller and the companion can't understand each other. Update both to their latest version.",
+            unknown: "The controller is newer than this companion. Update the companion.",
+            error: "Couldn't pair. Try again, and check the companion's log if it keeps failing.",
             down: "Not connected",
             connecting: "Connecting…",
             open: "Connected",
             retry: "Reconnecting ({reason})",
             lmOff: "Off. Turn it on in Admin → Companion.",
-            lmWaiting: "Waiting for the account from the controller",
+            lmWaiting: "Waiting for your account from the controller",
             lmConnecting: "Connecting to La Marzocco…",
             lmConnected: "Connected",
-            lmRefused:
-              "Connected, but the cloud refuses its reads; correct the account in the Web UI",
-            lmPolicy:
-              "Connected, but La Marzocco asks the account to accept its latest terms; accept them in the La Marzocco app or on the controller",
-            routeCompanion: "the controller uses this connection",
-            routeDirect: "the controller is not using this connection",
+            lmRefused: "La Marzocco isn't accepting your account. Check it in the Web UI.",
+            lmPolicy: "La Marzocco has new terms. Accept them in its app to continue.",
+            routeCompanion: "in use by the controller",
+            routeDirect: "the controller is using its own connection",
             versionLine: "Companion {v} · {name}",
             madeBy: "· Made by",
             none: "Not found yet",
             ui: "Web UI",
             uiReady: "Through the companion · {screens}",
-            uiNotPaired: "Opens here once paired",
-            uiNoSession: "Waiting for a secure session with the controller",
-            uiDisabled: "Directly on the controller (off in Admin → Companion)",
+            uiNotPaired: "Pair the companion first",
+            uiNoSession: "Waiting for the controller",
+            uiDisabled: "Off. Turn it on in Admin → Companion.",
             screens0: "no screen open",
             screens1: "1 screen open",
             screensN: "{n} screens open",
@@ -274,40 +269,39 @@
             logLevelI: "Info",
             logLevelD: "Debug",
             logLevelHint: "This severity and above",
-            logGap: "· {n} events could not be copied ·",
+            logGap: "· {n} events couldn't be copied ·",
             logBoot: "· restart (boot {b}) ·",
-            logReset:
-              "· the controller could not continue from here; earlier events may be missing ·",
+            logReset: "· earlier events may be missing ·",
             logOff:
-              "The controller is not sending its log here: Diagnostic log through the companion is off in Admin → Companion.",
+              "Turn on Diagnostic log through the companion in Admin → Companion to keep the log here.",
             logAuth:
-              "Sign in to the Web UI through this companion to read the log. Once signed in, it stays readable here even while the controller is off.",
+              "Sign in to the Web UI through this companion to read the log. After that, you can read it even with the controller off.",
             logHttps: "Open this page over HTTPS to read the log.",
-            logStore: "The log history cannot be read right now. The companion's log says why.",
+            logStore:
+              "Couldn't read the log. Reload this page, and check the companion's log if it keeps failing.",
             archiveTitle: "Shot archive",
             archiveEmpty: "Nothing stored yet",
-            archiveStats:
-              "{shots} shots and {history} activations · {older} of them no longer on the controller · {mb} MB",
+            archiveStats: "{shots} shots and {history} activations · {older} only here · {mb} MB",
             archiveDates: "From {first} to {last}",
             archiveSynced: "Last copied {when}",
             archiveSyncing: "Copying from the controller…",
-            archiveHoles:
-              "Up to {n} records made while the companion was away could not be copied.",
+            archiveHoles: "Up to {n} records from when the companion was off couldn't be copied.",
             archiveOff:
-              "The controller is not sending its records here: Shot archive in the companion is off in Admin → Companion.",
+              "Turn on Shot archive in the companion in Admin → Companion to keep your shots here.",
             archiveExport: "Export everything",
             archiveRestart:
-              "The controller's {store} history restarted on {date}; {n} records kept here.",
+              "The controller's {store} history restarted on {date}. {n} records from before are kept here.",
             shot: "shot",
             activation: "activation",
-            archiveAuth: "Sign in to the Web UI through this companion to export the archive.",
+            archiveAuth: "Sign in to the Web UI through this companion to export your shots.",
             archiveController:
-              "Turn the controller on so it can confirm your sign-in, then try again.",
-            archiveStore: "The archive cannot be read right now. The companion's log says why.",
-            archiveHttps: "Open this page over HTTPS to export the archive.",
-            archiveFailed: "The archive could not be exported. Try again.",
+              "Turn the controller on so it can check your sign-in, then try again.",
+            archiveStore:
+              "Couldn't read the archive. Reload this page, and check the companion's log if it keeps failing.",
+            archiveHttps: "Open this page over HTTPS to export your shots.",
+            archiveFailed: "Couldn't export the archive. Try again.",
             deleting:
-              "To delete shots, activations or the log history, unlock Admin in the Web UI: delete one record from Stats or History, clear a whole list in Admin, and delete the log history in Diagnostic through this companion. What you delete there goes from here too.",
+              "To delete shots, activations or the log, unlock Admin in the Web UI. What you delete there is deleted here too.",
           },
         };
         var t = T.en;
